@@ -1,8 +1,7 @@
-import { mkdirSync, existsSync, appendFileSync } from 'node:fs';
+import { mkdirSync, existsSync, appendFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
-import { rimrafSync } from 'rimraf';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -40,7 +39,7 @@ export function getLogFile(serial: string): string {
     mkdirSync(logDir2);
     for (const d of [6, 7, 8, 9, 10]) {
       const dt = new Date(Date.now() - 1000 * 60 * 60 * 24 * d).toISOString().substring(0, 10);
-      rimrafSync(join(logDir, dt));
+      rmSync(join(logDir, dt), { recursive: true, force: true });
     }
   }
   return join(logDir2, `r-${serial}.log`);

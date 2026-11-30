@@ -66,6 +66,69 @@ Partially implemented features:
 - ~~Release a docker version.~~
 - Release a front end.
 
+## Docker
+
+Multi-architecture images (`linux/amd64` and `linux/arm64`) are published on Docker Hub as [`urielch/remote-droid`](https://hub.docker.com/r/urielch/remote-droid).
+
+No native `adb` binary is required inside or outside the container: `remote-droid` embeds a pure-JS ADB server (`ya-webadb`) that talks directly to USB devices.
+
+### Quick start (`docker run`)
+
+```bash
+docker run -d \
+  --name remote-droid \
+  --privileged \
+  --device /dev/bus/usb:/dev/bus/usb \
+  -p 3009:3009 \
+  -e JWT_SECRET=disabled \
+  -v ~/.android:/root/.android \
+  urielch/remote-droid:1.0.0
+```
+
+> **Note:** Mounting `~/.android:/root/.android` persists ADB RSA keys across container restarts so connected Android devices do not re-prompt for USB debugging authorization.
+
+### Docker Compose
+
+```yaml
+services:
+  remote-droid:
+    image: urielch/remote-droid:1.0.0
+    hostname: ${HOSTNAME}
+    privileged: true
+    devices:
+      - '/dev/bus/usb:/dev/bus/usb'
+    volumes:
+      - ~/.android:/root/.android
+    ports:
+      - 3009:3009
+    restart: always
+    environment:
+      GLOBAL_PREFIX: '/remote/local'
+      JWT_SECRET: 'disabled'
+```
+
+### Connecting to an external / native ADB server
+
+If you prefer to use an ADB server running on the host or another machine instead of USB passthrough, omit `--privileged` / `--device` and set `ADB_BACKEND=native`:
+
+```bash
+docker run -d \
+  --name remote-droid \
+  -p 3009:3009 \
+  -e JWT_SECRET=disabled \
+  -e ADB_BACKEND=native \
+  -e ADB_HOST=host.docker.internal \
+  -e ADB_PORT=5037 \
+  urielch/remote-droid:1.0.0
+```
+
+### Exposed endpoints
+
+- **Swagger / OpenAPI documentation**: `http://localhost:3009/api` (or `http://localhost:3009<GLOBAL_PREFIX>` when `GLOBAL_PREFIX` is set)
+- **OpenAPI JSON spec**: `http://localhost:3009/api-json` (or `http://localhost:3009<GLOBAL_PREFIX>-json`)
+- **Health check**: `http://localhost:3009/health`
+- **Web UI**: `http://localhost:3009/`
+
 ## Prerequisite
 
 - You must install Node.js 22.12+ (Node.js 24 LTS recommended) on your system.
@@ -98,16 +161,16 @@ $ pnpm run start:prod
 ### env vars
 
 - **JWT_SECRET**
-> Choose a JWT secret token (no default value, refuse to start without this value)
+> Choose a JWT secret token (required; set to `disabled` to run without authentication when no Redis database is configured)
 
 - **DATABASE_REDIS_URL**
-> Redis database to store authentications info (is not defined will keep all access open)
+> Redis database to store authentications info (if not defined, all access remains open)
 
 - **GLOBAL_PREFIX**
 > Global URL prefix, the default value is `/`
 
 - **SERVICE_PORT**
-> The HTTP port the service will listen to
+> The HTTP port the service will listen to (defaults to `3009`)
 
 - **ADMIN_TOKEN**
 > Define an admin token, so the setup will be locked by default.
@@ -120,6 +183,12 @@ $ pnpm run start:prod
 
 - **ADB_STOP_NATIVE_ON_USB_BUSY**
 > Set to `true` to allow `ya-webadb` to stop a local native ADB server if it holds an exclusive USB lock (defaults to `false`).
+
+- **PHONE_CONNECT_TIMEOUT**
+> Device connection timeout in milliseconds (defaults to `2000`).
+
+- **SCRCPY_VERSION** / **SCRCPY_MAX_SIZE** / **SCRCPY_MAX_FPS** / **SCRCPY_JAR_PATH**
+> Optional scrcpy streaming parameters (defaults: `3.3.1`, `800`, `30`).
 
 ## See also
 
