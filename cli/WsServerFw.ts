@@ -1,6 +1,6 @@
 import { WebSocket, RawData } from 'ws';
-import http from 'http';
-import { RemoteDroidApi } from './RemoteDroidApi';
+import http from 'node:http';
+import { RemoteDroidApi } from './RemoteDroidApi.js';
 import pc from 'picocolors';
 
 const LOG_ALL = false;

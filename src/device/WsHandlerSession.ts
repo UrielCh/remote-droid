@@ -31,9 +31,8 @@ export class WsHandlerSession extends WsHandlerCommon {
 
   sendImg?: throttle<(data: Buffer) => void>;
   sendImgHook = (data: Buffer) => {
-    if (!this.sendImg)
-      throw new Error('sendImg is not initialized, WsHandlerSession is not started');
-    this.sendImg(data)
+    if (!this.sendImg) throw new Error('sendImg is not initialized, WsHandlerSession is not started');
+    this.sendImg(data);
   };
 
   log(msg: string) {
@@ -58,7 +57,12 @@ export class WsHandlerSession extends WsHandlerCommon {
     });
   };
 
-  constructor(dbService: DbService, private phoneService: DeviceService, wsc: WebSocket, private serial: string) {
+  constructor(
+    dbService: DbService,
+    private phoneService: DeviceService,
+    wsc: WebSocket,
+    private serial: string,
+  ) {
     super(dbService, wsc);
   }
 
@@ -199,11 +203,12 @@ export class WsHandlerSession extends WsHandlerCommon {
             case 'p':
               event = KeyEventMap.PRESS;
               break;
-            default:
+            default: {
               const msg = `Invalid sub-key type: ${type} valide types: UP/DOWN/PRESS`;
               this.sendError(msg);
               this.log(`default RCV "${msg}" bad type: ${type}`);
               return;
+            }
           }
           const keyCode = Number(key) as KeyCodes;
           await this.device.doKeyEvent({ event, keyCode });
@@ -245,8 +250,7 @@ export class WsHandlerSession extends WsHandlerCommon {
         const cap = await device.getMinicap();
         cap.once('data', (data) => {
           // console.log(`sent a ${data.length} buf`);
-          if (!this.sendImg)
-            throw new Error('sendImg is not initialized, WsHandlerSession is not started');
+          if (!this.sendImg) throw new Error('sendImg is not initialized, WsHandlerSession is not started');
           this.sendImg(data);
         });
       }

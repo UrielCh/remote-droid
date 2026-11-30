@@ -48,8 +48,6 @@ export class DeviceSysdumpController {
   })
   @Get('/')
   async getSysdumpsType(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto): Promise<string[]> {
-    let devices: DeviceDto[] = await this.phoneService.getDevices();
-    if (user) devices = devices.filter((d) => user.allowDevice(d.id));
     checkaccess(params.serial, user);
     const services = await this.phoneService.execOut(params.serial, 'dumpsys -l');
     return services
@@ -60,9 +58,7 @@ export class DeviceSysdumpController {
 
   @Get('/:type')
   @Header('Content-Type', 'text/plain')
-  async dumpsys(@GetUser() user: DroidUserFull, @Param() params: QPDumpsysTypeDto): Promise<string> {
-    let devices: DeviceDto[] = await this.phoneService.getDevices();
-    if (user) devices = devices.filter((d) => user.allowDevice(d.id));
+  dumpsys(@GetUser() user: DroidUserFull, @Param() params: QPDumpsysTypeDto): Promise<string> {
     checkaccess(params.serial, user);
     const { type } = params;
     const cacheKey = `${params.serial}-${type}`;
@@ -85,8 +81,6 @@ export class DeviceSysdumpController {
   @Get('/:type/:extra')
   @Header('Content-Type', 'text/plain')
   async dumpsysExtra(@GetUser() user: DroidUserFull, @Param() params: QPDumpsysTypeExtraDto, @Query() query: QSGrepDto): Promise<string> {
-    let devices: DeviceDto[] = await this.phoneService.getDevices();
-    if (user) devices = devices.filter((d) => user.allowDevice(d.id));
     checkaccess(params.serial, user);
     const { type, extra } = params;
     const cacheKey = `${params.serial}-${type}-${extra}`;

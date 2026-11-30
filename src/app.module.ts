@@ -13,31 +13,28 @@ import { HealthModule } from './health/health.module.js';
 import { ServeStaticModule } from '@nestjs/serve-static';
 
 const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);  
+const __dirname = dirname(__filename);
 
 function getStaticModule(): DynamicModule {
-  let rootPath: string = "";
-
-  rootPath = join(__dirname, '..', '..', '..','public');
-  if (!fs.existsSync(join(rootPath, "index.html"))) {
+  let rootPath = join(__dirname, '..', '..', '..', 'public');
+  if (!fs.existsSync(join(rootPath, 'index.html'))) {
     rootPath = join(__dirname, '..', '..', 'public');
   }
-  if (!fs.existsSync(join(rootPath, "index.html"))) {
+  if (!fs.existsSync(join(rootPath, 'index.html'))) {
     rootPath = join(__dirname, '..', 'public');
   }
-  return ServeStaticModule.forRoot({ rootPath }); // , serveRoot: '/' 
+  return ServeStaticModule.forRoot({ rootPath }); // , serveRoot: '/'
   // serveRoot: '/frontend', // Uncomment this if you want to serve the frontend from a specific sub-path, e.g., http://localhost:3000/frontend
 }
 
-
 @Module({
   imports: [
-    AuthModule, 
-    ConfigModule.forRoot({ isGlobal: true }), 
-    DeviceModule, 
-    DBModule, 
-    InfoModule, 
-    UserModule, 
+    AuthModule,
+    ConfigModule.forRoot({ isGlobal: true }),
+    DeviceModule,
+    DBModule,
+    InfoModule,
+    UserModule,
     HealthModule,
     getStaticModule(),
     // ServeStaticModule.forRoot({

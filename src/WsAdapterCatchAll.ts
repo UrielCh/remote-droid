@@ -1,5 +1,5 @@
 import * as http from 'node:http';
-import { WebSocketServer, WebSocket, Server} from 'ws';
+import { WebSocketServer, WebSocket, Server } from 'ws';
 import { WebSocketAdapter } from '@nestjs/common';
 import { MessageMappingProperties } from '@nestjs/websockets';
 import { Observable } from 'rxjs';

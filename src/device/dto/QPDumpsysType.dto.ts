@@ -211,7 +211,7 @@ export const DUMPSYS_TYPES = [
   'wifiscanner',
   'window  ',
 ] as const;
-export type DumpSysType = typeof DUMPSYS_TYPES[number];
+export type DumpSysType = (typeof DUMPSYS_TYPES)[number];
 /**
  * use as a body
  */

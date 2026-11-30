@@ -28,7 +28,11 @@ export class WsGateway implements OnGatewayConnection, OnGatewayInit {
   @WebSocketServer()
   server!: Server;
 
-  constructor(private dbService: DbService, private adbClient: AdbClientService, private phoneService: DeviceService) {
+  constructor(
+    private dbService: DbService,
+    private adbClient: AdbClientService,
+    private phoneService: DeviceService,
+  ) {
     // empty
   }
 

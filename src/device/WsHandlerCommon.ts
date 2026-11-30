@@ -8,7 +8,10 @@ export class WsHandlerCommon extends EventEmitter {
   private queueMsg: Array<WebSocket.MessageEvent> | null = [];
   public user: { allowDevice: (serial: string) => boolean } | null = null;
 
-  constructor(private dbService: DbService, protected wsc: WebSocket) {
+  constructor(
+    private dbService: DbService,
+    protected wsc: WebSocket,
+  ) {
     super();
 
     // tmp close function will be overwrite after init
@@ -103,7 +106,8 @@ export class WsHandlerCommon extends EventEmitter {
   // general
   close(error: string | Error) {
     // this.log("clossing WS ERROR:" + error);
-    if (error instanceof Error) this.wsc.close(1011, error.message); // 	Internal server error while operating
+    if (error instanceof Error)
+      this.wsc.close(1011, error.message); // 	Internal server error while operating
     else this.wsc.close(1000, `${error}`); // 	Internal server error while operating
     this.emit('disconnected');
   }

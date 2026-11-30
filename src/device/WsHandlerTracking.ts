@@ -11,7 +11,11 @@ export class WsHandlerTracking extends WsHandlerCommon {
     logAction('general', msg);
   }
 
-  constructor(dbService: DbService, private adbClient: AdbClientService, wsc: WebSocket) {
+  constructor(
+    dbService: DbService,
+    private adbClient: AdbClientService,
+    wsc: WebSocket,
+  ) {
     super(dbService, wsc);
   }
 

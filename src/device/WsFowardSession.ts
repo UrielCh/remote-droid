@@ -11,7 +11,12 @@ export class WsFowardSession extends WsHandlerCommon {
     logAction(this.serial, msg);
   }
 
-  constructor(dbService: DbService, private phoneService: DeviceService, wsc: WebSocket, private serial: string) {
+  constructor(
+    dbService: DbService,
+    private phoneService: DeviceService,
+    wsc: WebSocket,
+    private serial: string,
+  ) {
     super(dbService, wsc);
   }
   async start(remote: string, uri: string) {

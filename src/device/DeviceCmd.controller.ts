@@ -33,8 +33,6 @@ export class DeviceCmdController {
   })
   @Get('/')
   async getServices(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto): Promise<string[]> {
-    let devices: DeviceDto[] = await this.phoneService.getDevices();
-    if (user) devices = devices.filter((d) => user.allowDevice(d.id));
     checkaccess(params.serial, user);
     const services = await this.phoneService.execOut(params.serial, 'cmd -l');
     return services.split(/[\s\r\n]+/g);
@@ -42,8 +40,6 @@ export class DeviceCmdController {
 
   @Get('/package/list/packages')
   async listPackages(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto): Promise<string[]> {
-    let devices: DeviceDto[] = await this.phoneService.getDevices();
-    if (user) devices = devices.filter((d) => user.allowDevice(d.id));
     checkaccess(params.serial, user);
     const services = await this.phoneService.execOut(params.serial, 'cmd package list packages');
     return services.split(/[\r\n]+/g).map((s) => s.replace(/^package:/, ''));

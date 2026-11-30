@@ -445,12 +445,7 @@ The android device will receive a position as an integer; two-digit precision is
   async forwardGet(@GetUser() user: DroidUserFull, @Req() req: Request, @Res() response: Response, @Param() params: QPSerialForwardDto): Promise<any> {
     // console.log('REQ: /:serial/fw/:remote/*path');
     checkaccess(params.serial, user);
-    let port = 0;
-    if (Number(params.serial) > 0) {
-      port = Number(params.serial);
-    } else {
-      port = await this.phoneService.forward(params.serial, params.remote);
-    }
+    const port = Number(params.serial) > 0 ? Number(params.serial) : await this.phoneService.forward(params.serial, params.remote);
     const path = Array.isArray(params.path) ? params.path.join('/') : params.path;
     const url = `http://127.0.0.1:${port}/${path}`;
     // const headersFlat = Object.entries(req.headers).filter(([k]) => {
@@ -475,7 +470,7 @@ The android device will receive a position as an integer; two-digit precision is
       // console.log('Ret Error', e);
       // console.error('Fetch Error URL:', url, headers, e);
       if (e instanceof Error) {
-        if ("cause" in e && e.cause instanceof Error) {
+        if ('cause' in e && e.cause instanceof Error) {
           throw new ServiceUnavailableException(e.cause.message);
         }
         throw new ServiceUnavailableException(e.message);
@@ -483,7 +478,7 @@ The android device will receive a position as an integer; two-digit precision is
       throw new ServiceUnavailableException(e);
     }
   }
-  
+
   //@Post("/:serial/fw/:remote/*path")
   //async forwardPost(@Req() req: Request, @Res() response: Response, @Param() params: QPSerialForwardDto): Promise<any> {
   //  const port = await this.phoneService.forward(params.serial, params.remote);

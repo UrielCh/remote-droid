@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, OnModuleDestroy, ServiceUnavailableException } from '@nestjs/common';
 import { Device, KeyCodes, KeyCodesMap, PsEntry, RebootType, StartServiceOptions, Sync, Utils } from '@u4/adbkit';
 import sharp from 'sharp';
+type SharpInstance = ReturnType<typeof sharp>;
 import * as fs from 'fs';
 import { TabCoordDto } from './dto/TapCoord.dto.js';
 import { SwipeCoordDto } from './dto/SwipeCoord.dto.js';
@@ -20,7 +21,6 @@ import { ImageType } from './dto/QSDeviceList.js';
 import { OnOffType } from './dto/onOff.dto.js';
 import { request } from 'undici';
 import { PngScreenShot } from './pngScreenShot.js';
-
 
 interface InstallApkProgress {
   link: string;
@@ -42,7 +42,10 @@ export class DeviceService implements OnModuleDestroy {
    */
   phonesCache = new Map<string, Promise<PhoneGUI | null>>();
 
-  constructor(private config: ConfigService, private client: AdbClientService) {
+  constructor(
+    private config: ConfigService,
+    private client: AdbClientService,
+  ) {
     this.phoneConnectTimeout = Number(this.config.get('PHONE_CONNECT_TIMEOUT') || '2000');
 
     void this.trackDevices();
@@ -236,7 +239,7 @@ export class DeviceService implements OnModuleDestroy {
       devices.map(async (device: DeviceDto) => {
         const dev = await this.getPhoneGui(device.id);
         if (dev._lastCaptureJpg || dev._lastCapturePng) {
-          let img: sharp.Sharp = sharp(dev._lastCaptureJpg || (dev._lastCapturePng as PngScreenShot).png);
+          let img: SharpInstance = sharp(dev._lastCaptureJpg || (dev._lastCapturePng as PngScreenShot).png);
           const metadata = await img.metadata();
           let { width, height } = metadata;
           if (width && height) {
@@ -309,12 +312,12 @@ export class DeviceService implements OnModuleDestroy {
 
       if ((!scall || scall === 1 || scall > 1) && !options.width) return png;
 
-      const img: sharp.Sharp = sharp(png);
+      const img: SharpInstance = sharp(png);
 
       const meta = await img.metadata();
       if (!meta.width || !meta.height) throw Error('Image corrupted');
 
-      let resized: sharp.Sharp;
+      let resized: SharpInstance;
 
       if (!options.width) {
         if (scall <= 0.01) scall = 0.01;
@@ -345,11 +348,11 @@ export class DeviceService implements OnModuleDestroy {
       //   return png;
       // }
 
-      const img: sharp.Sharp = sharp(png);
+      const img: SharpInstance = sharp(png);
       const meta = await img.metadata();
       if (!meta.width || !meta.height) throw Error('Image corrupted');
 
-      let resized: sharp.Sharp;
+      let resized: SharpInstance;
       if (!options.width) {
         let scall = options.scall || 1;
         if (scall > 1) scall = 1;
@@ -363,7 +366,7 @@ export class DeviceService implements OnModuleDestroy {
         resized = img.resize(width, height);
       }
 
-      let compressed: sharp.Sharp;
+      let compressed: SharpInstance;
       if (options.fileExt === '.webp') compressed = resized.webp({ quality });
       else compressed = resized.jpeg({ quality });
 

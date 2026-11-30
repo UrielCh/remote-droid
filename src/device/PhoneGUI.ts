@@ -522,7 +522,7 @@ export default class PhoneGUI extends EventEmitter {
   async getIphonesubinfo(id: number): Promise<string> {
     await this.assertOnline();
     const buf = await this.client.callServiceRaw('iphonesubinfo', id);
-    return buf.readString();
+    return buf.readString() ?? '';
   }
 
   async swipe(x1: number, y1: number, x2: number, y2: number, durration: number): Promise<void> {
@@ -626,7 +626,7 @@ export default class PhoneGUI extends EventEmitter {
     if (this.mode.USE_scrcpy) {
       await this.queueEvent(async () => {
         const scrcpy = await this.getScrcpy();
-        let action: MotionEvent | null = null;
+        let action: MotionEvent;
         const keyCode: KeyCodes = req.keyCode as KeyCodes;
         const repeatCount = 0;
         const metaState = 0;
@@ -812,7 +812,6 @@ export default class PhoneGUI extends EventEmitter {
   }
 
   async initPhoneCtrl(maxTime = 2000): Promise<this> {
-    fromEventPattern;
     await pto(this.getProps(), maxTime, `Phone is crashed, can not get props in ${maxTime}ms`);
     if (PRELOAD_SERVICES) {
       let action = 'init Phone Ctrl:';

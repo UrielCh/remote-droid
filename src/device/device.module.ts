@@ -8,9 +8,7 @@ import { DeviceCmdController } from './DeviceCmd.controller.js';
 import { DeviceSysdumpController } from './DeviceSysdump.controller.js';
 
 @Module({
-  imports: [
-    /*PrismaModule*/
-  ],
+  imports: [/*PrismaModule*/],
   controllers: [DeviceController, DeviceCmdController, DeviceSysdumpController],
   providers: [AdbClientService, DeviceService, WsGateway],
 })

@@ -1,4 +1,4 @@
-import DeviceDto from 'src/device/dto/Device.dto.js';
+import DeviceDto from '../../src/device/dto/Device.dto.js';
 
 export class RemoteDroidApi {
     public baseUrl: string | undefined;

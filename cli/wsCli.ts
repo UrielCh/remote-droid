@@ -1,7 +1,7 @@
 import { program } from 'commander';
-import { ServiceNode } from './common';
-import { RemoteDroidApi } from './RemoteDroidApi';
-import { HttpServerFw } from './HttpServerFw';
+import { ServiceNode } from './common.js';
+import { RemoteDroidApi } from './RemoteDroidApi.js';
+import { HttpServerFw } from './HttpServerFw.js';
 import pc from 'picocolors';
 
 program.name('remote-droid-ws-gateway').description('open a WS gateway to an remote droid').version('0.0.0');

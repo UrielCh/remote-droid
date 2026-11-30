@@ -1,7 +1,7 @@
-import http from 'http';
-import { RemoteDroidApi } from './RemoteDroidApi';
+import http from 'node:http';
+import { RemoteDroidApi } from './RemoteDroidApi.js';
 import { WebSocket, WebSocketServer } from 'ws';
-import { WsServerFw } from './WsServerFw';
+import { WsServerFw } from './WsServerFw.js';
 import pc from 'picocolors';
 
 export class HttpServerFw {

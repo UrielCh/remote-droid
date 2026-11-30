@@ -15,7 +15,7 @@ export class AuthService {
     // @Inject("DB_SERVICE")
     private dbService: DbService,
     private jwt: JwtService,
-  ) { }
+  ) {}
 
   async signup(dto: AuthDto): Promise<DroidUserFull> {
     const hash = await argon.hash(dto.password);

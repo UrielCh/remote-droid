@@ -12,7 +12,7 @@ export function getEnv(key: string, defValue?: string): string {
 }
 
 export const globalPrefixs = getEnv('GLOBAL_PREFIX', '/')
-.split('/')
-.filter((a) => a);
+  .split('/')
+  .filter((a) => a);
 
 export const globalPrefix = '/' + [...globalPrefixs].join('/');

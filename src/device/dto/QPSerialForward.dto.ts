@@ -20,9 +20,9 @@ export class QPSerialForwardDto extends QPSerialDto {
     required: true,
     oneOf: [{ type: 'string' }, { type: 'array', items: { type: 'string' } }],
   })
-  @ValidateIf(o => typeof o.path === 'string')
+  @ValidateIf((o) => typeof o.path === 'string')
   @IsString()
-  @ValidateIf(o => Array.isArray(o.path))
+  @ValidateIf((o) => Array.isArray(o.path))
   @IsArray()
   @IsString({ each: true })
   public path!: string | string[];

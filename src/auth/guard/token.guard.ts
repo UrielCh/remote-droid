@@ -43,7 +43,7 @@ export class TokenGuard implements CanActivate {
       return defaultAuth;
     }
     const auth = getBearerToken(context);
-    const user = this.dbService.getDroidUserByToken(auth);
+    const user = await this.dbService.getDroidUserByToken(auth);
     if (!user) return false;
     request.user = user;
     return true;

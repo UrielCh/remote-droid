@@ -5,7 +5,7 @@ import { IsOptional, Max, Min } from 'class-validator';
 // 'jp2',
 const imageTypes = ['png', 'jpg', 'webp', 'gif'] as const;
 
-export type ImageType = typeof imageTypes[number];
+export type ImageType = (typeof imageTypes)[number];
 
 export class QSDeviceListDto {
   @ApiProperty({

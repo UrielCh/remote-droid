@@ -16,13 +16,8 @@ export class AuthController {
     summary: 'Create an account',
     // description: "",
   })
-  async signup(@Body() dto: AuthDto): Promise<DroidUser> {
-    try {
-      const user = await this.authService.signup(dto);
-      return user;
-    } catch (e) {
-      throw e;
-    }
+  signup(@Body() dto: AuthDto): Promise<DroidUser> {
+    return this.authService.signup(dto);
   }
 
   @HttpCode(HttpStatus.OK)

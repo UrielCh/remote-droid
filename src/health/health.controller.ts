@@ -5,10 +5,14 @@ import { globalPrefix } from '../env.js';
 // const isWin = process.platform === 'win32';
 
 @ApiTags('Info')
-@Controller('')// health
+@Controller('') // health
 export class HealthController {
   // private http: HttpHealthIndicator
-  constructor(private health: HealthCheckService, private readonly disk: DiskHealthIndicator, private memory: MemoryHealthIndicator) {
+  constructor(
+    private health: HealthCheckService,
+    private readonly disk: DiskHealthIndicator,
+    private memory: MemoryHealthIndicator,
+  ) {
     // empty
   }
 
@@ -16,7 +20,7 @@ export class HealthController {
     summary: 'health check.',
     description: 'health check.',
   })
-  @Get("/health")
+  @Get('/health')
   @HealthCheck()
   check() {
     const checks: HealthIndicatorFunction[] = [];
@@ -27,7 +31,6 @@ export class HealthController {
     return this.health.check(checks);
   }
 
-
   @ApiOperation({
     summary: 'Get the node prefix info.',
     description: 'Get the node prefix info.',
@@ -36,5 +39,4 @@ export class HealthController {
   getPrefix(): { prefix: string } {
     return { prefix: globalPrefix };
   }
-
 }

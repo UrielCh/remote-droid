@@ -68,29 +68,29 @@ Partially implemented features:
 
 ## Prerequisite
 
-- You must have a valid adb binary installed.
-- You must install Nodejs 14+ on your system.
+- You must install Node.js 22.12+ (Node.js 24 LTS recommended) on your system.
+- No native `adb` binary is required: `remote-droid` uses `@u4/adbkit`'s pure JavaScript in-process ADB server (`ya-webadb`) by default (with direct USB access). You can still switch to a native/remote ADB server with `ADB_BACKEND=native`.
 - A Redis server with Redis search and Redis JSON enabled.
 - A SMTP server to send activation E-Mail. (if you use auth)
 
 ## Installation
 
 ```bash
-$ npm install
-$ npm start
+$ pnpm install
+$ pnpm start
 ```
 
 ## Running the app
 
 ```bash
 # development
-$ npm run start
+$ pnpm run start
 
 # watch mode
-$ npm run start:dev
+$ pnpm run start:dev
 
 # production mode
-$ npm run start:prod
+$ pnpm run start:prod
 ```
 
 ## Configuration
@@ -111,6 +111,15 @@ $ npm run start:prod
 
 - **ADMIN_TOKEN**
 > Define an admin token, so the setup will be locked by default.
+
+- **ADB_BACKEND**
+> ADB transport backend: `ya-webadb` (default, pure JS in-process ADB server), `auto`, or `native`.
+
+- **ADB_HOST** / **ADB_PORT**
+> Host and port for native/remote ADB server mode (defaults to `127.0.0.1:5037`).
+
+- **ADB_STOP_NATIVE_ON_USB_BUSY**
+> Set to `true` to allow `ya-webadb` to stop a local native ADB server if it holds an exclusive USB lock (defaults to `false`).
 
 ## See also
 

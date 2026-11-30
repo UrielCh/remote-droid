@@ -170,7 +170,7 @@ export function PhoneScreen({ baseUrl, serial }: ScreenProps) {
             }} 
           />
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', marginLeft: 12, gap: 6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '12px', gap: '6px' }}>
           {/* Example button bar, replace/add buttons as needed */}
           <button type="button" style={{ padding: '4px 8px' }} onClick={() => deviceWs?.keyPress(KeyCodesMap.KEYCODE_BACK)}><MdOutlineKeyboardReturn size={24} /></button>
           <button type="button" style={{ padding: '4px 8px' }} onClick={() => deviceWs?.keyPress(KeyCodesMap.KEYCODE_HOME)}><IoMdHome size={24} /></button>
@@ -180,22 +180,22 @@ export function PhoneScreen({ baseUrl, serial }: ScreenProps) {
             setTabs(tabs);
           }}>CDP JSON</button>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', marginLeft: 12, gap: 6 }}>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', marginLeft: '12px', gap: '6px' }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '6px' }}>
             <div style={{ fontWeight: 'bold' }}>Model:</div>
             <div>{deviceProps['ro.product.system.model']}</div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '6px' }}>
             <div style={{ fontWeight: 'bold' }}>Operator:</div>
             <div>{deviceProps['gsm.sim.operator.alpha']}</div>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '6px' }}>
             <div style={{ fontWeight: 'bold' }}>Chrome:</div>
             <div>{deviceProps['chrome.version']}</div>
           </div>
         </div>
         </div>
-        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', marginLeft: 12, gap: 6 }}>
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', marginLeft: '12px', gap: '6px' }}>
           {tabs.map((tab: CDPListItem) => (
             <ChromeTabView key={tab.id} tab={tab} redmoteApi={redmoteApi} />
           ))}

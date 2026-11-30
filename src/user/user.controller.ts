@@ -19,10 +19,9 @@ export class UserController {
     summary: 'Get your account data.',
     description: 'Your account contains a devices list you can access and your tokens.',
   })
-  geMe(@GetUser() user: DroidUserFull): DroidUserModel {
-    const userfiltered = user.toJSON();
-    delete userfiltered['hash'];
-    return userfiltered as DroidUserModel;
+  geMe(@GetUser() user: DroidUserFull): Omit<DroidUserModel, 'hash'> {
+    const { hash: _hash, ...userfiltered } = user.toJSON();
+    return userfiltered;
   }
 
   @Put('token')

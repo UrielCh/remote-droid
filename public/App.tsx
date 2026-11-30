@@ -1,7 +1,7 @@
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { PhoneScreen } from './PhoneScreen.js';
-import DeviceDto from 'src/device/dto/Device.dto.js';
+import DeviceDto from '../src/device/dto/Device.dto.js';
 import { RemoteDroidApi } from './services/RemoteDroidApi.js';
 
 export function App() {

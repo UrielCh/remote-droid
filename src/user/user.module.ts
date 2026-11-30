@@ -3,9 +3,7 @@ import { UserController } from './user.controller.js';
 // import { PrismaModule } from "../prisma/prisma.module";
 
 @Module({
-  imports: [
-    /*PrismaModule*/
-  ],
+  imports: [/*PrismaModule*/],
   controllers: [UserController],
   providers: [],
 })

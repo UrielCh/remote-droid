@@ -41,6 +41,8 @@ kube-helper/node_modules/
 kube-helper/bundle.js
 kube-helper/bundle.js.LICENSE.txt
 cli/node_modules/
+cli/dist/
+*.tsbuildinfo
 .windsurfrc.json
 .windsurf
 package-lock.json

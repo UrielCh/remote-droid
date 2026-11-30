@@ -1,4 +1,3 @@
-version: '3.8'
 services:
   remote-droid:
     image: urielch/remote-droid:latest
