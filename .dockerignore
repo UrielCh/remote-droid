@@ -1,0 +1,10 @@
+node_modules
+cli/node_modules
+dist
+cli/dist
+coverage
+log
+.git
+.env
+.env.*
+*.apk
