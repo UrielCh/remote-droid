@@ -103,6 +103,7 @@ describe('App bootstrap (NestJS 12 smoke test)', () => {
       exclude: [
         { path: 'health', method: RequestMethod.GET },
         { path: 'prefix', method: RequestMethod.GET },
+        { path: 'llms.txt', method: RequestMethod.GET },
       ],
     });
 
@@ -124,6 +125,14 @@ describe('App bootstrap (NestJS 12 smoke test)', () => {
   it('GET /health returns 200', async () => {
     const res = await supertest(app.getHttpServer()).get('/health').expect(200);
     expect(res.body.status).toBe('ok');
+  });
+
+  it('GET /llms.txt returns markdown documentation for LLMs', async () => {
+    const res = await supertest(app.getHttpServer()).get('/llms.txt').expect(200);
+    expect(res.headers['content-type']).toMatch(/text\/markdown/);
+    expect(res.text).toContain('# Remote-droid');
+    expect(res.text).toContain('OpenAPI JSON Schema');
+    expect(res.text).toContain('/device');
   });
 
   it('GET /prefix returns configured prefix', async () => {

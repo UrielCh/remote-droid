@@ -1,7 +1,9 @@
-import { Controller, Get } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Controller, Get, Header, Req } from '@nestjs/common';
+import { ApiOperation, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { HealthCheckService, HealthCheck, DiskHealthIndicator, MemoryHealthIndicator, HealthIndicatorFunction } from '@nestjs/terminus';
+import type { Request } from 'express';
 import { globalPrefix } from '../env.js';
+import { buildLlmsTxt } from '../llms.js';
 // const isWin = process.platform === 'win32';
 
 @ApiTags('Info')
@@ -38,5 +40,19 @@ export class HealthController {
   @Get('prefix')
   getPrefix(): { prefix: string } {
     return { prefix: globalPrefix };
+  }
+
+  @ApiOperation({
+    summary: 'LLM-friendly service documentation (llms.txt).',
+    description: 'Returns a concise Markdown guide explaining how to discover, authenticate with, and use Remote-droid.',
+  })
+  @ApiProduces('text/markdown')
+  @Header('Content-Type', 'text/markdown; charset=utf-8')
+  @Get('/llms.txt')
+  getLlmsTxt(@Req() req: Request): string {
+    const host = req.get('host');
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+    const origin = host ? `${proto}://${host}` : '';
+    return buildLlmsTxt(origin);
   }
 }

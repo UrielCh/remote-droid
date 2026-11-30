@@ -124,6 +124,7 @@ docker run -d \
 
 ### Exposed endpoints
 
+- **LLM documentation (`llms.txt`)**: `http://localhost:3009/llms.txt` (also available at `<GLOBAL_PREFIX>/llms.txt` when `GLOBAL_PREFIX` is set)
 - **Swagger / OpenAPI documentation**: `http://localhost:3009/api` (or `http://localhost:3009<GLOBAL_PREFIX>` when `GLOBAL_PREFIX` is set)
 - **OpenAPI JSON spec**: `http://localhost:3009/api-json` (or `http://localhost:3009<GLOBAL_PREFIX>-json`)
 - **Health check**: `http://localhost:3009/health`
