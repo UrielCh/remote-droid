@@ -12,7 +12,7 @@ export class QPSerialKeyDto extends QPSerialDto {
   })
   @IsNumber()
   @Min(1)
-  @Max(288)
+  @Max(337)
   @Transform((value) => Number(value.value))
   public key!: KeyCodes;
 }

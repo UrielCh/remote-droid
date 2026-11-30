@@ -1,7 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import fs from 'node:fs';
-import { DynamicModule, MiddlewareConsumer, Module } from '@nestjs/common';
+import { DynamicModule, MiddlewareConsumer, Module, OnModuleInit } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { UserModule } from './user/user.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -15,39 +16,39 @@ import { ServeStaticModule } from '@nestjs/serve-static';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+export function resolvePublicPath(): string {
+  const candidates = [join(__dirname, '..', 'public'), join(__dirname, '..', '..', 'public'), join(__dirname, '..', '..', '..', 'public')];
+  for (const candidate of candidates) {
+    if (fs.existsSync(join(candidate, 'index.html'))) {
+      return candidate;
+    }
+  }
+  return candidates[0];
+}
+
 function getStaticModule(): DynamicModule {
-  let rootPath = join(__dirname, '..', '..', '..', 'public');
-  if (!fs.existsSync(join(rootPath, 'index.html'))) {
-    rootPath = join(__dirname, '..', '..', 'public');
-  }
-  if (!fs.existsSync(join(rootPath, 'index.html'))) {
-    rootPath = join(__dirname, '..', 'public');
-  }
-  return ServeStaticModule.forRoot({ rootPath }); // , serveRoot: '/'
-  // serveRoot: '/frontend', // Uncomment this if you want to serve the frontend from a specific sub-path, e.g., http://localhost:3000/frontend
+  const rootPath = resolvePublicPath();
+  return ServeStaticModule.forRoot({ rootPath, renderPath: '/' });
 }
 
 @Module({
-  imports: [
-    AuthModule,
-    ConfigModule.forRoot({ isGlobal: true }),
-    DeviceModule,
-    DBModule,
-    InfoModule,
-    UserModule,
-    HealthModule,
-    getStaticModule(),
-    // ServeStaticModule.forRoot({
-    //   rootPath: join(__dirname, '..', 'public'), // This tells NestJS where to find your frontend files
-    //   // serveRoot: '/frontend', // Uncomment this if you want to serve the frontend from a specific sub-path, e.g., http://localhost:3000/frontend
-    // }),
-  ],
+  imports: [AuthModule, ConfigModule.forRoot({ isGlobal: true }), DeviceModule, DBModule, InfoModule, UserModule, HealthModule, getStaticModule()],
   controllers: [PingController],
   providers: [],
 })
-export class AppModule {
-  configure(consumer: MiddlewareConsumer): void {
-    // logger
-    // consumer.apply(AppLoggerMiddleware).forRoutes('*');
+export class AppModule implements OnModuleInit {
+  constructor(private readonly httpAdapterHost: HttpAdapterHost) {
+    // empty
+  }
+
+  onModuleInit(): void {
+    const adapter = this.httpAdapterHost?.httpAdapter as { useStaticAssets?: (path: string, options: Record<string, unknown>) => void } | undefined;
+    if (adapter && typeof adapter.useStaticAssets === 'function') {
+      adapter.useStaticAssets(resolvePublicPath(), {});
+    }
+  }
+
+  configure(_consumer: MiddlewareConsumer): void {
+    // empty
   }
 }

@@ -2,7 +2,9 @@ import { BadRequestException, Injectable, InternalServerErrorException, NotFound
 import { Device, KeyCodes, KeyCodesMap, PsEntry, RebootType, StartServiceOptions, Sync, Utils } from '@u4/adbkit';
 import sharp from 'sharp';
 type SharpInstance = ReturnType<typeof sharp>;
-import * as fs from 'fs';
+import * as fs from 'node:fs';
+import { posix as posixPath } from 'node:path';
+import { Readable } from 'node:stream';
 import { TabCoordDto } from './dto/TapCoord.dto.js';
 import { SwipeCoordDto } from './dto/SwipeCoord.dto.js';
 import { getLogFile, logAction } from '../common/Logger.js';
@@ -10,17 +12,26 @@ import DeviceDto from './dto/Device.dto.js';
 import { isPromiseResolved } from 'promise-status-async';
 import PhoneGUI from './PhoneGUI.js';
 import { SMSDto } from './dto/sms.dto.js';
-import { Readable } from 'stream';
 import CsvReader from 'csv-reader';
 import { QSSmsOptionDto } from './dto/QSSmsOption.dto.js';
 import { QSImgQueryPngDto } from './dto/QSImgQueryPng.dto.js';
-import { STFServiceModel } from '@u4/adbkit';
 import { ConfigService } from '@nestjs/config';
 import { AdbClientService } from './adbClient.service.js';
 import { ImageType } from './dto/QSDeviceList.js';
 import { OnOffType } from './dto/onOff.dto.js';
 import { request } from 'undici';
 import { PngScreenShot } from './pngScreenShot.js';
+import { DeviceFileEntryDto } from './dto/FileBrowser.dto.js';
+import { SettingsNamespace } from './dto/Settings.dto.js';
+
+function shellQuote(val: string): string {
+  return `'${val.replace(/'/g, "'\\''")}'`;
+}
+
+function toPixelCoord(percentOrRatio: number, maxDim: number): number {
+  const ratio = percentOrRatio > 1 ? percentOrRatio / 100 : percentOrRatio;
+  return Math.round(ratio * maxDim);
+}
 
 interface InstallApkProgress {
   link: string;
@@ -166,19 +177,19 @@ export class DeviceService implements OnModuleDestroy {
     const { px, py } = coord;
     let { x, y } = coord;
     if (px != null && py != null) {
-      x = px * width;
-      y = py * height;
+      x = toPixelCoord(px, width);
+      y = toPixelCoord(py, height);
     }
-    if (typeof x !== 'number' || typeof y !== 'number') {
-      throw new BadRequestException();
+    if (typeof x !== 'number' || typeof y !== 'number' || Number.isNaN(x) || Number.isNaN(y)) {
+      throw new BadRequestException('Tap coordinates (x,y or px,py) must be provided');
     }
     if (x === width) x = width - 1;
     if (y === height) y = height - 1;
-    if (x > height || y > height) throw new BadRequestException();
-    if (coord.x === undefined) throw new BadRequestException();
-    if (coord.y === undefined) throw new BadRequestException();
-    if (coord.durartion) await device.swipe(coord.x, coord.y, coord.x, coord.y, coord.durartion);
-    else await device.tap(coord.x, coord.y);
+    if (x < 0 || y < 0 || x > width || y > height) {
+      throw new BadRequestException(`Tap coordinates (${x}, ${y}) out of bounds (${width}x${height})`);
+    }
+    if (coord.durartion) await device.swipe(x, y, x, y, coord.durartion);
+    else await device.tap(x, y);
   }
 
   async swipe(serial: string, coord: SwipeCoordDto): Promise<void> {
@@ -187,22 +198,22 @@ export class DeviceService implements OnModuleDestroy {
     const { px1, py1, px2, py2 } = coord;
     let { x1, y1, x2, y2 } = coord;
     if (px1 != null && px2 != null && py1 != null && py2 != null) {
-      x1 = px1 * width;
-      x2 = px2 * width;
-      y1 = py1 * height;
-      y2 = py2 * height;
+      x1 = toPixelCoord(px1, width);
+      x2 = toPixelCoord(px2, width);
+      y1 = toPixelCoord(py1, height);
+      y2 = toPixelCoord(py2, height);
     }
-    if (x1 === undefined || x2 === undefined) throw Error('Missing coord X');
-    if (y1 === undefined || y2 === undefined) throw Error('Missing coord Y');
+    if (x1 === undefined || x2 === undefined) throw new BadRequestException('Missing coord X');
+    if (y1 === undefined || y2 === undefined) throw new BadRequestException('Missing coord Y');
 
     if (x1 === width) x1 = width - 1;
     if (y1 === height) y1 = height - 1;
     if (x2 === width) x2 = width - 1;
     if (y2 === height) y2 = height - 1;
-    if (x1 > height) throw new BadRequestException(`x1 > ${width}`);
+    if (x1 > width) throw new BadRequestException(`x1 > ${width}`);
     if (y1 > height) throw new BadRequestException(`y1 > ${height}`);
-    if (y2 > height) throw new BadRequestException(`x2 > ${height}`);
-    if (x2 > height) throw new BadRequestException(`x2 > ${width}`);
+    if (y2 > height) throw new BadRequestException(`y2 > ${height}`);
+    if (x2 > width) throw new BadRequestException(`x2 > ${width}`);
     if (typeof x1 !== 'number' || typeof x2 !== 'number' || typeof y1 !== 'number' || typeof y2 !== 'number') {
       throw new BadRequestException('x1,x2,y1,y2 must be defined');
     }
@@ -464,25 +475,33 @@ export class DeviceService implements OnModuleDestroy {
   }
 
   async pastText(serial: string, text: string): Promise<void> {
-    //if (this.mode.USE_scrcpy) {
-    //  try {
-    //    const scrcpy = await this.getScrcpy();
-    //    await scrcpy.setClipboard(text);
-    //  } catch (e) {
-    //    if (e instanceof Error) {
-    //      if (e.message === "write after end") {
-    //        await this.stopScrcpy();
-    //      }
-    //    }
-    //    throw e;
-    //  }
-    //} else {
     const phone = await this.getPhoneGui(serial);
-    const service = await phone.getSTFService();
-    await service.setClipboard({ type: STFServiceModel.ClipboardTypeMap.TEXT, text });
-    // const escape = encodeURIComponent(text.replace(/'/g, "'"));
-    // await this.execOut(serial, `am broadcast -n ch.pete.adbclipboard/.WriteReceiver -e text '${escape}'`);
-    await this.press(serial, KeyCodesMap.KEYCODE_PASTE);
+    await phone.pastText(text);
+  }
+
+  async getClipboard(serial: string): Promise<{ text: string }> {
+    const phone = await this.getPhoneGui(serial);
+    const text = await phone.getClipboard();
+    return { text };
+  }
+
+  async rotateDevice(serial: string): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    await phone.rotateDevice();
+    return true;
+  }
+
+  async setNotificationPanel(serial: string, open: boolean): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    if (open) await phone.expandNotifications();
+    else await phone.collapsePanels();
+    return true;
+  }
+
+  async setScreenPower(serial: string, on: boolean): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    await phone.setScreenPowerMode(on);
+    return true;
   }
 
   async getLog(serial: string, limit = 512000): Promise<string> {
@@ -653,8 +672,103 @@ export class DeviceService implements OnModuleDestroy {
       return false;
     } finally {
       this.installApkCache.delete(serial);
-      await fs.promises.unlink(tmpFile);
+      await fs.promises.unlink(tmpFile).catch(() => undefined);
     }
+    return true;
+  }
+
+  async installApkStream(serial: string, stream: Readable): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    const remoteTemp = Sync.temp(`${serial}-${Date.now()}.apk`);
+    try {
+      const transfer = await phone.client.push(stream, remoteTemp);
+      await transfer.waitForEnd();
+      await phone.client.installRemote(remoteTemp);
+      return true;
+    } catch (e) {
+      await phone.client.execOut(`rm -f ${shellQuote(remoteTemp)}`, 'utf-8').catch(() => undefined);
+      throw new BadRequestException((e as Error).message || 'APK installation failed');
+    }
+  }
+
+  async launchPackage(serial: string, pkg: string): Promise<{ launched: boolean; output: string }> {
+    const phone = await this.getPhoneGui(serial);
+    const output = await phone.client.execOut(`monkey -p ${shellQuote(pkg)} -c android.intent.category.LAUNCHER 1`, 'utf-8');
+    const launched = !output.includes('No activities found');
+    return { launched, output: output.trim() };
+  }
+
+  async forceStopPackage(serial: string, pkg: string): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    await phone.client.execOut(`am force-stop ${shellQuote(pkg)}`, 'utf-8');
+    return true;
+  }
+
+  async uninstallPackage(serial: string, pkg: string): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    return phone.client.uninstall(pkg);
+  }
+
+  async getSettings(serial: string, namespace: SettingsNamespace): Promise<Record<string, string>> {
+    const phone = await this.getPhoneGui(serial);
+    const raw = await phone.client.execOut(`settings list ${namespace}`, 'utf-8');
+    const out: Record<string, string> = {};
+    for (const line of raw.split(/[\r\n]+/)) {
+      const idx = line.indexOf('=');
+      if (idx > 0) {
+        out[line.slice(0, idx)] = line.slice(idx + 1);
+      }
+    }
+    return out;
+  }
+
+  async setSetting(serial: string, namespace: SettingsNamespace, key: string, value: string): Promise<{ key: string; value: string }> {
+    const phone = await this.getPhoneGui(serial);
+    await phone.client.execOut(`settings put ${namespace} ${shellQuote(key)} ${shellQuote(value)}`, 'utf-8');
+    return { key, value };
+  }
+
+  async listFiles(serial: string, rawDirPath: string): Promise<DeviceFileEntryDto[]> {
+    const phone = await this.getPhoneGui(serial);
+    const normalized = rawDirPath.startsWith('/') ? posixPath.normalize(rawDirPath) : `/${posixPath.normalize(rawDirPath)}`;
+    const entries = await phone.client.readdir(normalized);
+    const mapped: DeviceFileEntryDto[] = entries
+      .filter((entry) => entry.name !== '.' && entry.name !== '..')
+      .map((entry) => ({
+        name: entry.name,
+        path: posixPath.join(normalized, entry.name),
+        isDirectory: entry.isDirectory(),
+        isSymbolicLink: entry.isSymbolicLink(),
+        size: entry.size,
+        mtime: entry.mtime instanceof Date ? entry.mtime.toISOString() : new Date(entry.mtime).toISOString(),
+        mode: entry.mode,
+      }));
+    mapped.sort((a, b) => {
+      if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    return mapped;
+  }
+
+  async pullFile(serial: string, filePath: string): Promise<Readable> {
+    const phone = await this.getPhoneGui(serial);
+    return phone.client.pull(filePath);
+  }
+
+  async pushFile(serial: string, destPath: string, stream: Readable): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    const transfer = await phone.client.push(stream, destPath);
+    await transfer.waitForEnd();
+    return true;
+  }
+
+  async deleteFile(serial: string, targetPath: string): Promise<boolean> {
+    const phone = await this.getPhoneGui(serial);
+    const normalized = posixPath.normalize(targetPath);
+    if (!normalized || normalized === '/' || normalized === '/sdcard' || normalized === '/storage') {
+      throw new BadRequestException('Refusing to delete protected root directory');
+    }
+    await phone.client.execOut(`rm -rf ${shellQuote(normalized)}`, 'utf-8');
     return true;
   }
 }

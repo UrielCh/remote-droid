@@ -4,7 +4,6 @@ import { EventEmitter } from 'node:events';
 import { isPromiseResolved } from 'promise-status-async';
 import { NotFoundException } from '@nestjs/common';
 import pc from 'picocolors';
-import { fromEventPattern } from 'rxjs';
 import {
   type Device,
   DeviceClient,
@@ -16,20 +15,30 @@ import {
   MotionEventMap,
   type RebootType,
   Scrcpy,
-  ScrcpyOptions,
-  STFService,
-  type STFServiceOptions,
+  type ScrcpyOptions,
   Utils,
 } from '@u4/adbkit';
-import { STFServiceModel } from '@u4/adbkit';
 import { logAction } from '../common/Logger.js';
-// import resources from "../data/Resources";
 import { Namespace, SettingsGlobalKey, SettingsKey, SettingsSecureKey, SettingsSystemKey } from '../schemas/vars.js';
 import { PngScreenShot } from './pngScreenShot.js';
 import pto from '../common/pto.js';
 
-const { ClipboardTypeMap, KeyEventMap } = STFServiceModel;
-type KeyEventRequest = STFServiceModel.KeyEventRequest;
+export const KeyEventAction = {
+  DOWN: 'DOWN',
+  UP: 'UP',
+  PRESS: 'PRESS',
+} as const;
+
+export type KeyEventType = (typeof KeyEventAction)[keyof typeof KeyEventAction];
+
+export type KeyEventRequest = {
+  event: KeyEventType;
+  keyCode: KeyCodes;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+};
 
 export type PhoneState = {
   lastEv: string;
@@ -54,7 +63,7 @@ interface IEmissions {
 
 export default class PhoneGUI extends EventEmitter {
   propsTime = 0;
-  props?: Promise<Record<string, string>>; // Record<string, string>;
+  props?: Promise<Record<string, string>>;
 
   closed = false;
   #serial: string;
@@ -62,36 +71,35 @@ export default class PhoneGUI extends EventEmitter {
   hostname = '';
   public readonly client: DeviceClient;
   private size?: { width: number; height: number };
+  private scrcpyDims?: { width: number; height: number };
 
   private _scrcpy?: Promise<Scrcpy>;
   private _minicap?: Promise<Minicap>;
-  private _STFService?: Promise<STFService>;
 
   private mode: {
     USE_scrcpy?: Partial<ScrcpyOptions>;
     USE_minicap?: Partial<MinicapOptions>;
-    USE_STFService?: Partial<STFServiceOptions>;
   };
 
   public get serial(): string {
     return this.#serial;
   }
 
-  constructor(
-    public readonly device: Device, // DeviceClient,
-  ) {
+  constructor(public readonly device: Device) {
     super();
     this.client = device.getClient();
-    // enable STFService
+    const scrcpyVersion = (process.env.SCRCPY_VERSION || '3.3.1') as ScrcpyOptions['version'];
     this.mode = {
-      USE_scrcpy: undefined,
+      USE_scrcpy: {
+        version: scrcpyVersion,
+        videoCodec: 'h264',
+        maxSize: Number(process.env.SCRCPY_MAX_SIZE || '800'),
+        maxFps: Number(process.env.SCRCPY_MAX_FPS || '30'),
+        ...(process.env.SCRCPY_JAR_PATH ? { jarPath: process.env.SCRCPY_JAR_PATH } : {}),
+      },
       USE_minicap: {},
-      USE_STFService: {},
     };
     this.#serial = device.id;
-    // this.on("swipe", (ev) => this.emit("input", { type: "swipe", ...ev }));
-    // this.on("tap", (ev) => this.emit("input", { type: "tap", ...ev }));
-    //this.on("disconnect", () => this.emit("disconnect"));
   }
 
   public on = <K extends keyof IEmissions>(event: K, listener: IEmissions[K]): this => super.on(event, listener);
@@ -114,22 +122,18 @@ export default class PhoneGUI extends EventEmitter {
 
   nextEvent: Promise<any> = Promise.resolve('');
 
-  queueEvent(next: () => Promise<any>, name: string): Promise<any> {
-    const timeout = 35;
+  queueEvent(next: () => Promise<any>, name: string, timeout = 5000): Promise<any> {
     const up = this.nextEvent.then(async () => {
       try {
         const p = pto(next(), timeout);
         await p;
-        // p.clear();
         return p;
-        // await pTimeout(next(), 500, Error(`Timeout executing ${name}`));
       } catch (e) {
-        const msg = `queueEvent ${this.#serial} Timeout(${timeout}ms) on ${name}`;
+        const msg = `queueEvent ${this.#serial} Error/Timeout(${timeout}ms) on ${name}: ${(e as Error).message || e}`;
         logAction(this.#serial, msg);
         console.log(msg);
       }
     });
-    //const up = this.nextEvent.then(next);
     this.nextEvent = up;
     return up;
   }
@@ -220,97 +224,88 @@ export default class PhoneGUI extends EventEmitter {
     await this.back();
   }
 
+  private async getTouchScreenSize(scrcpy: Scrcpy, percent: boolean): Promise<{ width: number; height: number }> {
+    if (percent) {
+      if (this.scrcpyDims && this.scrcpyDims.width > 0 && this.scrcpyDims.height > 0) {
+        return this.scrcpyDims;
+      }
+      const [width, height] = await Promise.all([scrcpy.width, scrcpy.height]);
+      return { width, height };
+    }
+    return this.getSize();
+  }
+
   public async touchDown(x: number, y: number, percent = false): Promise<void> {
-    if (this.mode.USE_scrcpy) {
-      await this.queueEvent(async () => {
-        const scrcpy = await this.getScrcpy();
-        await scrcpy.width;
-        const { width, height } = await this.getSize();
-        const screenSize = { x: width, y: height };
-        if (percent) {
-          x = (x * width) | 0;
-          y = (y * height) | 0;
-        }
-        return scrcpy.injectTouchEvent(MotionEventMap.ACTION_DOWN, pointerId, { x, y }, screenSize, 0xffff);
-      }, 'scrcpy touchDown');
-      return;
+    if (!this.mode.USE_scrcpy) {
+      throw Error('touchDown requires USE_scrcpy');
     }
-    if (this.mode.USE_STFService) {
-      await this.queueEvent(async () => {
-        const service = await this.getSTFService();
-        if (percent) {
-          const { width, height } = await this.getSize();
-          x = (x * width) | 0;
-          y = (y * height) | 0;
-        }
-        return service.downCommit(x, y);
-      }, 'STFService touchDown');
-      return;
-    }
-    throw Error('touchDown can only work with USE_scrcpy or USE_STFService');
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(async () => {
+      const { width, height } = await this.getTouchScreenSize(scrcpy, percent);
+      const screenSize = { x: width, y: height };
+      const px = percent ? (x * width) | 0 : x | 0;
+      const py = percent ? (y * height) | 0 : y | 0;
+      return scrcpy.injectTouchEvent(
+        MotionEventMap.ACTION_DOWN,
+        pointerId,
+        { x: px, y: py },
+        screenSize,
+        0xffff,
+        MotionEventMap.BUTTON_PRIMARY,
+        MotionEventMap.BUTTON_PRIMARY,
+      );
+    }, 'scrcpy touchDown');
   }
 
   public async touchMove(x: number, y: number, percent = false): Promise<void> {
-    if (this.mode.USE_scrcpy) {
-      await this.queueEvent(async () => {
-        const scrcpy = await this.getScrcpy();
-        await scrcpy.width;
-        const { width, height } = await this.getSize();
-        const screenSize = { x: width, y: height };
-        if (percent) {
-          x = (x * width) | 0;
-          y = (y * height) | 0;
-        }
-        return scrcpy.injectTouchEvent(MotionEventMap.ACTION_MOVE, pointerId, { x, y }, screenSize, 0xffff);
-      }, 'scrcpy touchMove');
-      return;
+    if (!this.mode.USE_scrcpy) {
+      throw Error('touchMove requires USE_scrcpy');
     }
-    if (this.mode.USE_STFService) {
-      await this.queueEvent(async () => {
-        const STFService = await this.getSTFService();
-        if (percent) {
-          const { width, height } = await this.getSize();
-          x = (x * width) | 0;
-          y = (y * height) | 0;
-        }
-        return STFService.moveCommit(x, y);
-      }, 'STFService touchMove');
-      return;
-    }
-    throw Error('touchMove can only work with USE_scrcpy or USE_STFService');
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(async () => {
+      const { width, height } = await this.getTouchScreenSize(scrcpy, percent);
+      const screenSize = { x: width, y: height };
+      const px = percent ? (x * width) | 0 : x | 0;
+      const py = percent ? (y * height) | 0 : y | 0;
+      return scrcpy.injectTouchEvent(
+        MotionEventMap.ACTION_MOVE,
+        pointerId,
+        { x: px, y: py },
+        screenSize,
+        0xffff,
+        MotionEventMap.BUTTON_PRIMARY,
+        MotionEventMap.BUTTON_PRIMARY,
+      );
+    }, 'scrcpy touchMove');
   }
 
   public async touchUp(x: number, y: number, percent = false): Promise<void> {
-    if (this.mode.USE_scrcpy) {
-      await this.queueEvent(async () => {
-        const scrcpy = await this.getScrcpy();
-        await scrcpy.width;
-        const { width, height } = await this.getSize();
-        const screenSize = { x: width, y: height };
-        if (percent) {
-          x = (x * width) | 0;
-          y = (y * height) | 0;
-        }
-        return scrcpy.injectTouchEvent(MotionEventMap.ACTION_UP, pointerId, { x, y }, screenSize, 0xffff);
-      }, 'scrcpy touchUp');
-      return;
+    if (!this.mode.USE_scrcpy) {
+      throw Error('touchUp requires USE_scrcpy');
     }
-    if (this.mode.USE_STFService) {
-      await this.queueEvent(async () => {
-        const service = await this.getSTFService();
-        return service.upCommit();
-      }, 'STFService touchUp');
-      return;
-    }
-    throw Error('touchUp can only work with USE_scrcpy or USE_STFService');
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(async () => {
+      const { width, height } = await this.getTouchScreenSize(scrcpy, percent);
+      const screenSize = { x: width, y: height };
+      const px = percent ? (x * width) | 0 : x | 0;
+      const py = percent ? (y * height) | 0 : y | 0;
+      return scrcpy.injectTouchEvent(MotionEventMap.ACTION_UP, pointerId, { x: px, y: py }, screenSize, 0x0, MotionEventMap.BUTTON_PRIMARY, 0x0);
+    }, 'scrcpy touchUp');
+  }
+
+  public async scroll(px: number, py: number, hScroll: number, vScroll: number): Promise<void> {
+    if (!this.mode.USE_scrcpy) return;
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(async () => {
+      const { width, height } = await this.getTouchScreenSize(scrcpy, true);
+      const x = (px * width) | 0;
+      const y = (py * height) | 0;
+      await scrcpy.injectScrollEvent({ x, y }, { x: width, y: height }, hScroll, vScroll);
+    }, 'scrcpy scroll');
   }
 
   tap(x: number, y: number): Promise<void> {
     return this.swipe(x, y, x, y, 10);
-    // this.assertOnline();
-    // this.emit('input', { type: 'tap', x, y });
-    // const resp = await this.client.shell(`input tap ${x} ${y}`);
-    // await streamToString(resp);
   }
 
   tapPercent(x: number, y: number): Promise<void> {
@@ -335,12 +330,12 @@ export default class PhoneGUI extends EventEmitter {
     x2 = Math.floor(x2);
     durration = Math.round(durration);
     if (x1 == x2 && y1 == y2) {
-      this.emit('tap', { x: x1, y: y1, durration }); // add print ?
+      this.emit('tap', { x: x1, y: y1, durration });
     } else {
       this.emit('swipe', { x1, y1, x2, y2, durration });
     }
 
-    if (this.mode.USE_scrcpy || this.mode.USE_STFService) {
+    if (this.mode.USE_scrcpy) {
       const start = Date.now();
       let now = start;
       const end = start + durration;
@@ -434,53 +429,55 @@ export default class PhoneGUI extends EventEmitter {
     }
   }
 
-  public async doText(text: string) {
-    if (this.mode.USE_STFService) {
-      await this.queueEvent(async () => {
-        const service = await this.getSTFService();
-        return service.doType({ text });
-      }, 'STFService doText');
-    } else if (this.mode.USE_scrcpy) {
-      await this.queueEvent(async () => {
-        const scrcpy = await this.getScrcpy();
-        return scrcpy.injectText(text);
-      }, 'scrcpy doText');
+  public async doText(text: string): Promise<void> {
+    if (this.mode.USE_scrcpy) {
+      const scrcpy = await this.getScrcpy();
+      await this.queueEvent(() => scrcpy.injectText(text), 'scrcpy doText');
     } else {
-      const escape = text.replace("'", "\\'");
-      await this.queueEvent(() => {
-        return this.shell(`input keyboard text '${escape}'`);
-      }, 'shell doText');
+      const escape = text.replace(/'/g, "\\'");
+      await this.queueEvent(() => this.shell(`input keyboard text '${escape}'`), 'shell doText');
     }
   }
 
   async pastText(text: string): Promise<void> {
-    // if (USE_minicap) {
-    //     this.STFService.doKeyEvent()
-    // }
     if (this.mode.USE_scrcpy) {
       try {
-        await this.queueEvent(async () => {
-          const scrcpy = await this.getScrcpy();
-          return scrcpy.setClipboard(text);
-        }, 'scrcpy pastText');
+        const scrcpy = await this.getScrcpy();
+        await this.queueEvent(() => scrcpy.setClipboard(text), 'scrcpy pastText');
       } catch (e) {
-        if (e instanceof Error) {
-          if (e.message === 'write after end') {
-            await this.stopScrcpy();
-          }
+        if (e instanceof Error && e.message === 'write after end') {
+          await this.stopScrcpy();
         }
         throw e;
       }
     } else {
-      // STF version
-      await this.queueEvent(async () => {
-        const service = await this.getSTFService();
-        return service.setClipboard({ type: ClipboardTypeMap.TEXT, text });
-      }, 'setClipboard');
-      await this.queueEvent(() => {
-        return this.keyCode(KeyCodesMap.KEYCODE_PASTE);
-      }, 'KEYCODE_PASTE');
+      await this.doText(text);
     }
+  }
+
+  async getClipboard(): Promise<string> {
+    const scrcpy = await this.getScrcpy();
+    return scrcpy.getClipboard();
+  }
+
+  async expandNotifications(): Promise<void> {
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(() => scrcpy.expandNotificationPanel(), 'scrcpy expandNotificationPanel');
+  }
+
+  async collapsePanels(): Promise<void> {
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(() => scrcpy.collapsePanels(), 'scrcpy collapsePanels');
+  }
+
+  async rotateDevice(): Promise<void> {
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(() => scrcpy.rotateDevice(), 'scrcpy rotateDevice');
+  }
+
+  async setScreenPowerMode(on: boolean): Promise<void> {
+    const scrcpy = await this.getScrcpy();
+    await this.queueEvent(() => scrcpy.setScreenPowerMode(on), 'scrcpy setScreenPowerMode');
   }
 
   // async adbclipboardPast(text: string): Promise<void> {
@@ -557,27 +554,21 @@ export default class PhoneGUI extends EventEmitter {
    * return a PNG
    */
   async captureJpeg(): Promise<{ png: Buffer }> {
-    if (this.mode.USE_scrcpy) {
-      await this.getScrcpy();
-      if (!this._lastCaptureJpg) {
-        await new Promise((resolve) => {
-          this.once('jpeg', resolve);
-        });
+    if (this.mode.USE_minicap) {
+      try {
+        await this.getMinicap();
+        let pass = 0;
+        while (!this._lastCaptureJpg) {
+          if (pass++ > 5) throw new Error('miniCap is not ready');
+          await Utils.delay(300);
+        }
+        return { png: this._lastCaptureJpg };
+      } catch (e) {
+        this.log(`Minicap unavailable (${(e as Error).message}), falling back to screencap PNG`);
       }
-      // this._lastCVMat = await cv.imdecodeAsync(this._lastCapture, config.IMREAD);
-      return { png: this._lastCaptureJpg as Buffer };
-    } else if (this.mode.USE_minicap) {
-      await this.getMinicap();
-      let pass = 0;
-      while (!this._lastCaptureJpg) {
-        if (pass++ > 5) throw new Error('miniCap is not ready');
-        console.error(`MiniCap not ready on ${this.serial}`);
-        await Utils.delay(1000);
-      }
-      // this._lastCVMat = await cv.imdecodeAsync(this._lastCapture, config.IMREAD);
-      return { png: this._lastCaptureJpg };
     }
-    throw Error('scrcpy of minicap must be anabled');
+    const { png } = await this.capturePng(300);
+    return { png };
   }
 
   private newCapturePng(): Promise<PngScreenShot> {
@@ -622,68 +613,43 @@ export default class PhoneGUI extends EventEmitter {
     await fs.promises.writeFile(file, data, { encoding: 'binary' });
     //return T1;
   }
-  async doKeyEvent(req: KeyEventRequest): Promise<any> {
+  async doKeyEvent(req: KeyEventRequest): Promise<void> {
     if (this.mode.USE_scrcpy) {
+      const scrcpy = await this.getScrcpy();
       await this.queueEvent(async () => {
-        const scrcpy = await this.getScrcpy();
-        let action: MotionEvent;
-        const keyCode: KeyCodes = req.keyCode as KeyCodes;
+        const keyCode: KeyCodes = req.keyCode;
         const repeatCount = 0;
         const metaState = 0;
-        switch (req.event) {
-          case KeyEventMap.DOWN:
-            action = MotionEventMap.ACTION_DOWN;
-            break;
-          case KeyEventMap.UP:
-            action = MotionEventMap.ACTION_UP;
-            break;
-          case KeyEventMap.PRESS:
-            req.event = KeyEventMap.DOWN;
-            await this.doKeyEvent(req);
-            await Utils.delay(30);
-            req.event = KeyEventMap.UP;
-            return this.doKeyEvent(req);
-          default:
-            return;
+        if (req.event === KeyEventAction.PRESS) {
+          await scrcpy.injectKeycodeEvent(MotionEventMap.ACTION_DOWN, keyCode, repeatCount, metaState);
+          await Utils.delay(25);
+          await scrcpy.injectKeycodeEvent(MotionEventMap.ACTION_UP, keyCode, repeatCount, metaState);
+          return;
         }
-        // TODO: add Meta
+        const action: MotionEvent = req.event === KeyEventAction.DOWN ? MotionEventMap.ACTION_DOWN : MotionEventMap.ACTION_UP;
         await scrcpy.injectKeycodeEvent(action, keyCode, repeatCount, metaState);
-        return;
       }, `scrcpy doKeyEvent ${req.event}`);
-    }
-    if (this.mode.USE_STFService) {
-      await this.queueEvent(async () => {
-        const service = await this.getSTFService();
-        return service.doKeyEvent(req);
-      }, `STFService doKeyEvent ${req.event}`);
+    } else {
+      await this.queueEvent(() => this.shell(`input keyevent ${req.keyCode}`), `shell doKeyEvent ${req.keyCode}`);
     }
   }
 
   async keyCode(key: KeyCodes, delay = 10): Promise<string> {
     if (this.mode.USE_scrcpy) {
+      const scrcpy = await this.getScrcpy();
       await this.queueEvent(async () => {
         try {
-          const scrcpy = await this.getScrcpy();
           await scrcpy.injectKeycodeEvent(MotionEventMap.ACTION_DOWN, key, 0, 0);
           await Utils.delay(delay);
           await scrcpy.injectKeycodeEvent(MotionEventMap.ACTION_UP, key, 0, 0);
         } catch (e) {
-          if (e instanceof Error) {
-            if (e.message === 'write after end') {
-              await this.stopScrcpy();
-            }
+          if (e instanceof Error && e.message === 'write after end') {
+            await this.stopScrcpy();
           }
-          await this.assertOnline(e as Error);
+          this.assertOnline(e as Error);
           throw e;
         }
       }, `scrcpy keyCode ${key}`);
-    } else if (this.mode.USE_STFService) {
-      await this.queueEvent(async () => {
-        const service = await this.getSTFService();
-        await service.doKeyEvent({ event: KeyEventMap.DOWN, keyCode: key });
-        await Utils.delay(delay);
-        await service.doKeyEvent({ event: KeyEventMap.UP, keyCode: key });
-      }, `STFService keyCode ${key}`);
     } else {
       await this.queueEvent(() => {
         return this.shell(`input keyevent ${key}`);
@@ -744,20 +710,25 @@ export default class PhoneGUI extends EventEmitter {
   async getSize(): Promise<{ width: number; height: number }> {
     if (!this.size) {
       await this.assertOnline();
+      try {
+        const resp = await this.client.shell('wm size');
+        const str = (await Utils.readAll(resp)).toString('utf-8');
+        const overrideMatch = str.match(/Override size:\s*(\d+)x(\d+)/i);
+        const m = overrideMatch || str.match(/(\d+)x(\d+)/);
+        if (m) {
+          this.size = { width: Number(m[1]), height: Number(m[2]) };
+          return this.size;
+        }
+      } catch {
+        // fallback to scrcpy dimensions if wm size fails
+      }
       if (this.mode.USE_scrcpy) {
         const scrcpy = await this.getScrcpy();
         const width = await scrcpy.width;
         const height = await scrcpy.height;
         this.size = { width, height };
       } else {
-        const resp = await this.client.shell('wm size');
-        const str = (await Utils.readAll(resp)).toString('utf-8');
-        // 'Physical size: 1080x2400'.match(/(\d+)x(\d+)/)
-        const m = str.match(/(\d+)x(\d+)/);
-        if (!m) throw Error('can not gewt device size info');
-        const width = Number(m[1]);
-        const height = Number(m[2]);
-        this.size = { width, height };
+        throw Error('can not get device size info');
       }
     }
     return this.size;
@@ -783,7 +754,7 @@ export default class PhoneGUI extends EventEmitter {
       try {
         const scpy = await this._scrcpy;
         scpy.stop();
-      } catch (e) {
+      } catch {
         // ignore
       }
       this._scrcpy = undefined;
@@ -793,20 +764,10 @@ export default class PhoneGUI extends EventEmitter {
       try {
         const minicap = await this._minicap;
         minicap.stop();
-      } catch (e) {
+      } catch {
         // ignore
       }
       this._minicap = undefined;
-    }
-    if (this._STFService) {
-      try {
-        this.log('Closing STFService services');
-        const service = await this._STFService;
-        service.stop();
-      } catch (e) {
-        // ignore
-      }
-      this._STFService = undefined;
     }
     this.emit('disconnect', cause);
   }
@@ -816,21 +777,14 @@ export default class PhoneGUI extends EventEmitter {
     if (PRELOAD_SERVICES) {
       let action = 'init Phone Ctrl:';
       if (this.mode.USE_minicap) action += ' minicap';
-      if (this.mode.USE_STFService) action += ' STFService';
       if (this.mode.USE_scrcpy) action += ' scrcpy';
       this.log(action);
       if (this.mode.USE_minicap) {
-        // this.log("first getMinicap");
         await this.getMinicap();
-      } //  else this.log("Minicap not enabled");
-      if (this.mode.USE_STFService) {
-        // this.log("first getSTFService");
-        await this.getSTFService();
-      } // else this.log("STFService not enabled");
+      }
       if (this.mode.USE_scrcpy) {
-        // this.log("first getScrcpy");
         await this.getScrcpy();
-      } //  else this.log("scrcpy not enabled");
+      }
       this.log('All Services initialized');
     }
     return this;
@@ -841,6 +795,7 @@ export default class PhoneGUI extends EventEmitter {
       const scrcpy = await this._scrcpy;
       scrcpy.stop();
       this._scrcpy = undefined;
+      this.scrcpyDims = undefined;
     }
   }
 
@@ -858,57 +813,37 @@ export default class PhoneGUI extends EventEmitter {
     await this.assertOnline();
     if (this.closed) throw Error('getScrcpy: Phone is closed');
     if (!this._scrcpy) {
-      this._scrcpy = this.getNewScrcpy(option).catch(() => {
+      this._scrcpy = this.getNewScrcpy(option).catch((err) => {
         this._scrcpy = undefined;
-        throw Error('getScrcpy failed on ' + this.serial);
+        this.scrcpyDims = undefined;
+        throw Error(`getScrcpy failed on ${this.serial}: ${(err as Error).message || err}`);
       });
     }
     return this._scrcpy;
   }
 
   private async getNewScrcpy(option?: Partial<ScrcpyOptions>): Promise<Scrcpy> {
-    this.log('Loading scrcpy ' + JSON.stringify(option));
+    const mergedOptions: Partial<ScrcpyOptions> = {
+      ...this.mode.USE_scrcpy,
+      ...option,
+    };
+    this.log('Loading scrcpy ' + JSON.stringify(mergedOptions));
     this.log(`${pc.green('init')} scrcpy for ${this.client.serial}`);
-    const scrcpy = this.client.scrcpy(this.mode.USE_scrcpy || option);
-    //const stream = new DemuxerStream({ highwaterMark: 3600 });
-    //const demuxPromise = stream.demuxer({})
-    // demuxPromise.then(async (demuxer: Demuxer) => {
-    //     let dec = beamcoder.decoder({ demuxer, stream_index: 0 }); // Create a decoder
-    //     while (true) {
-    //         const packet = await demuxer.read();
-    //         let decResult = await dec.decode(packet); // Decode the frame
-    //         if (decResult.frames.length === 0) // Frame may be buffered, so flush it out
-    //             decResult = await dec.flush();
-    //         // Filtering could be used to transform the picture here, e.g. scaling
-    //         let enc = beamcoder.encoder({ // Create an encoder for JPEG data
-    //             name: 'mjpeg', // FFmpeg does not have an encoder called 'jpeg'
-    //             width: dec.width,
-    //             height: dec.height,
-    //             pix_fmt: dec.pix_fmt.indexOf('422') >= 0 ? 'yuvj422p' : 'yuvj420p',
-    //             time_base: [1, 1]
-    //         });
-    //         let jpegResult = await enc.encode(decResult.frames[0]); // Encode the frame
-    //         await enc.flush(); // Tidy the encoder
-    //         this._lastCapture = jpegResult.packets[0].data;
-    //         this.emit('jpeg', jpegResult.packets[0].data);
-    //     }
-    //     // demuxer.forceClose();
-    // });
-    //let cnt = 0;
-    //scrcpy.on('frame', (data) => {
-    //    // cnt++;
-    //    // if (cnt < 200) {
-    //    //     const debugDest = `qcom-${cnt.toFixed(0).padStart(3, '0')}.avc`;
-    //    //     fs.writeFileSync(debugDest, data);
-    //    //     console.log(debugDest);
-    //    // }
-    //    stream.write(data.data);
-    //});
+    const scrcpy = this.client.scrcpy(mergedOptions);
+    scrcpy.on('codec', ({ width, height }) => {
+      this.scrcpyDims = { width, height };
+      this.size = undefined;
+    });
+    scrcpy.on('error', (err) => {
+      this.log(`scrcpy error: ${err.message}`);
+    });
     await scrcpy.start();
-    await scrcpy.firstFrame;
+    const [w, h] = await Promise.all([scrcpy.width, scrcpy.height]);
+    this.scrcpyDims = { width: w, height: h };
+    await pto(scrcpy.firstFrame, 2500).catch(() => undefined);
     scrcpy.on('disconnect', () => {
       this._scrcpy = undefined;
-      this.emit('disconnect', 'scrcpy get disconnected');
+      this.scrcpyDims = undefined;
     });
     return scrcpy;
   }
@@ -916,7 +851,6 @@ export default class PhoneGUI extends EventEmitter {
   /**
    * get a minicap Promise that resolved after first screen shoot
    * the promise is reset on error.
-   * @returns
    */
   public async getMinicap(): Promise<Minicap> {
     await this.assertOnline();
@@ -942,13 +876,8 @@ export default class PhoneGUI extends EventEmitter {
       this.emit('jpeg', data);
     });
     minicap.once('disconnect', (cause: string) => {
-      //if (res) {
-      //    const msg = 'disconnect before first screen shoot';
       this.log(`minicap disconnected: ${cause}`);
-      //    reject(Error(msg));
-      //}
       this._minicap = undefined;
-      void this.close('minicap get disconnected');
     });
     await pto(minicap.start(), 10000, `minicap.start on ${this.serial} take more that 10 sec`);
     this.log('minicap startd Ok need a screenshot');
@@ -956,40 +885,5 @@ export default class PhoneGUI extends EventEmitter {
     this.log(`first screen capture after ${Date.now() - t0}ms`);
     this.log(`INIT Minicap for ${this.client.serial} done in ${Date.now() - t0}ms`);
     return minicap;
-  }
-
-  public async getSTFService(): Promise<STFService> {
-    await this.assertOnline();
-    if (this.closed) throw Error('getSTFService: Phone is closed on ' + this.serial);
-    if (!this._STFService) {
-      this._STFService = this.getNewSTFService();
-    }
-    return this._STFService;
-  }
-
-  private async getNewSTFService(): Promise<STFService> {
-    const t0 = Date.now();
-    for (let pass = 0; pass < 3; pass++) {
-      const service = this.client.STFService(this.mode.USE_STFService);
-      try {
-        service.on('disconnect', () => {
-          this._STFService = undefined;
-          void this.close('STFService get disconnected');
-        });
-        await pto(service.start(), 10 * 1000, `STFService.start() timeout after 10 second Pass ${pass}`);
-        this.log(`INIT STFService for ${this.client.serial} in ${Date.now() - t0} ms`);
-        return service;
-      } catch (e) {
-        service.stop();
-        await this.assertOnline(e as Error);
-        console.error('STFService', e);
-        this.log(`INIT STFService for ${this.client.serial} FAILED in ${Date.now() - t0} ms`);
-        this.log(`${e}: ${(e as Error).message}`);
-        await Utils.delay(2000);
-      }
-    }
-    this._STFService = undefined;
-    await this.close('STFService get disconnected mutiple times');
-    throw Error('failed to INIT STFService on ' + this.serial);
   }
 }

@@ -1,11 +1,12 @@
-import { Body, Delete, Injectable, NotFoundException, Post, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { posix as posixPath } from 'node:path';
+import { Body, Delete, Injectable, NotFoundException, Post, Put, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { DeviceService } from './device.service.js';
 import { TabCoordDto } from './dto/TapCoord.dto.js';
 import { SwipeCoordDto } from './dto/SwipeCoord.dto.js';
 import { WriteTextDto } from './dto/writeText.dto.js';
-import { ApiBearerAuth, ApiExcludeEndpoint, ApiOkResponse, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiExcludeEndpoint, ApiOkResponse, ApiOperation, ApiProduces, ApiResponse, ApiTags } from '@nestjs/swagger';
 import DeviceDto from './dto/Device.dto.js';
 import { QPSerialDto } from './dto/QPSerial.dto.js';
 import { QPSerialPhonesubinfoDto } from './dto/QPSerialPhonesubinfo.dto.js';
@@ -33,6 +34,10 @@ import { logAction } from '../common/Logger.js';
 import pto from '../common/pto.js';
 import { installApkDto } from './dto/InstallApk.dto.js';
 import { QSMaxSize } from './dto/QSMaxSize.js';
+import { QPPackageDto } from './dto/PackageAction.dto.js';
+import { QPSettingsKeyDto, QPSettingsNamespaceDto, SetSettingBodyDto } from './dto/Settings.dto.js';
+import { DeviceFileEntryDto, QSFilePathDto, QSRequiredFilePathDto } from './dto/FileBrowser.dto.js';
+import { NotificationPanelDto, ScreenPowerDto } from './dto/ScrcpyActions.dto.js';
 
 function checkaccess(serial: string, user?: DroidUserFull): void {
   if (!user) return;
@@ -524,5 +529,168 @@ The android device will receive a position as an integer; two-digit precision is
   install(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Body() body: installApkDto): Promise<boolean> {
     checkaccess(params.serial, user);
     return this.phoneService.installApk(params.serial, body.link);
+  }
+
+  @Post(':serial/install-apk')
+  @ApiConsumes('application/octet-stream', 'application/vnd.android.package-archive')
+  @ApiBody({
+    description: 'Raw APK binary payload',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @ApiOperation({
+    summary: 'Upload and install a local APK file',
+    description: 'Streams an APK binary directly to the device temporary folder and installs it.',
+  })
+  installUploadedApk(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Req() req: Request): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.installApkStream(params.serial, req);
+  }
+
+  @Post(':serial/launch/:package')
+  @ApiOperation({
+    summary: 'Launch an installed package',
+    description: 'Launches the main LAUNCHER activity of an installed Android package.',
+  })
+  launchPackage(@GetUser() user: DroidUserFull, @Param() params: QPPackageDto): Promise<{ launched: boolean; output: string }> {
+    checkaccess(params.serial, user);
+    return this.phoneService.launchPackage(params.serial, params.package);
+  }
+
+  @Post(':serial/force-stop/:package')
+  @ApiOperation({
+    summary: 'Force-stop an installed package',
+    description: 'Runs am force-stop on the specified package.',
+  })
+  forceStopPackage(@GetUser() user: DroidUserFull, @Param() params: QPPackageDto): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.forceStopPackage(params.serial, params.package);
+  }
+
+  @Delete(':serial/package/:package')
+  @ApiOperation({
+    summary: 'Uninstall a package',
+    description: 'Uninstalls the specified package from the device.',
+  })
+  uninstallPackage(@GetUser() user: DroidUserFull, @Param() params: QPPackageDto): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.uninstallPackage(params.serial, params.package);
+  }
+
+  @Get(':serial/settings/:namespace')
+  @ApiOperation({
+    summary: 'List Android settings in a namespace',
+    description: 'Lists key-value pairs from system, secure, or global Android settings.',
+  })
+  getSettings(@GetUser() user: DroidUserFull, @Param() params: QPSettingsNamespaceDto): Promise<Record<string, string>> {
+    checkaccess(params.serial, user);
+    return this.phoneService.getSettings(params.serial, params.namespace);
+  }
+
+  @Put(':serial/settings/:namespace/:key')
+  @ApiOperation({
+    summary: 'Update an Android setting',
+    description: 'Sets a key in system, secure, or global Android settings.',
+  })
+  setSetting(@GetUser() user: DroidUserFull, @Param() params: QPSettingsKeyDto, @Body() body: SetSettingBodyDto): Promise<{ key: string; value: string }> {
+    checkaccess(params.serial, user);
+    return this.phoneService.setSetting(params.serial, params.namespace, params.key, body.value);
+  }
+
+  @Get(':serial/files')
+  @ApiOperation({
+    summary: 'List files in a device directory',
+    description: 'Reads directory entries on the Android device via ADB sync.',
+  })
+  @ApiOkResponse({ type: DeviceFileEntryDto, isArray: true })
+  listFiles(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Query() query: QSFilePathDto): Promise<DeviceFileEntryDto[]> {
+    checkaccess(params.serial, user);
+    return this.phoneService.listFiles(params.serial, query.path);
+  }
+
+  @Get(':serial/files/download')
+  @ApiProduces('application/octet-stream')
+  @ApiOperation({
+    summary: 'Download a file from the device',
+    description: 'Streams a file from the Android device via ADB pull.',
+  })
+  async downloadFile(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Query() query: QSRequiredFilePathDto, @Res() res: Response): Promise<void> {
+    checkaccess(params.serial, user);
+    const stream = await this.phoneService.pullFile(params.serial, query.path);
+    const fileName = posixPath.basename(query.path) || 'download.bin';
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName.replace(/"/g, '_')}"`);
+    stream.on('error', (err) => {
+      if (!res.headersSent) {
+        res.status(500).json({ message: err.message });
+      } else {
+        res.destroy(err);
+      }
+    });
+    stream.pipe(res);
+  }
+
+  @Post(':serial/files/upload')
+  @ApiConsumes('application/octet-stream')
+  @ApiBody({
+    description: 'Raw file binary payload',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @ApiOperation({
+    summary: 'Upload a file to the device',
+    description: 'Streams a binary file to the specified path on the Android device via ADB push.',
+  })
+  uploadFile(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Query() query: QSRequiredFilePathDto, @Req() req: Request): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.pushFile(params.serial, query.path, req);
+  }
+
+  @Delete(':serial/files')
+  @ApiOperation({
+    summary: 'Delete a file or directory on the device',
+    description: 'Deletes the specified path on the Android device.',
+  })
+  deleteFile(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Query() query: QSRequiredFilePathDto): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.deleteFile(params.serial, query.path);
+  }
+
+  @Get(':serial/clipboard')
+  @ApiOperation({
+    summary: 'Read device clipboard via Scrcpy',
+    description: 'Reads the current text content of the Android clipboard using Scrcpy control protocol.',
+  })
+  getClipboard(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto): Promise<{ text: string }> {
+    checkaccess(params.serial, user);
+    return this.phoneService.getClipboard(params.serial);
+  }
+
+  @Post(':serial/rotate')
+  @ApiOperation({
+    summary: 'Rotate device orientation via Scrcpy',
+    description: 'Triggers native Scrcpy device rotation.',
+  })
+  rotateDevice(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.rotateDevice(params.serial);
+  }
+
+  @Post(':serial/notifications')
+  @ApiOperation({
+    summary: 'Expand or collapse notification panel via Scrcpy',
+    description: 'Expands or collapses the Android notification shade via Scrcpy.',
+  })
+  setNotifications(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Body() body: NotificationPanelDto): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.setNotificationPanel(params.serial, body.open);
+  }
+
+  @Post(':serial/screen-power')
+  @ApiOperation({
+    summary: 'Set physical display power mode via Scrcpy',
+    description: 'Turns the physical phone display off or on while keeping Scrcpy mirroring active.',
+  })
+  setScreenPower(@GetUser() user: DroidUserFull, @Param() params: QPSerialDto, @Body() body: ScreenPowerDto): Promise<boolean> {
+    checkaccess(params.serial, user);
+    return this.phoneService.setScreenPower(params.serial, body.on);
   }
 }

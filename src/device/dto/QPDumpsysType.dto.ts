@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsString } from 'class-validator';
+import { IsString, Matches } from 'class-validator';
 import { QPSerialDto } from './QPSerial.dto.js';
 
 export const DUMPSYS_TYPES = [
@@ -209,21 +209,22 @@ export const DUMPSYS_TYPES = [
   'wifinl80211',
   'wifip2p',
   'wifiscanner',
-  'window  ',
+  'window',
+  'package',
 ] as const;
-export type DumpSysType = (typeof DUMPSYS_TYPES)[number];
+export type DumpSysType = (typeof DUMPSYS_TYPES)[number] | string;
 /**
  * use as a body
  */
 export class QPDumpsysTypeDto extends QPSerialDto {
   @IsString()
-  @IsEnum(DUMPSYS_TYPES)
+  @Matches(/^[a-zA-Z0-9._/-]+$/)
   @ApiProperty({
     title: 'type',
-    description: 'Sysdump type',
+    description: 'Sysdump service name (from dumpsys -l)',
     required: true,
-    enum: DUMPSYS_TYPES,
+    example: 'battery',
     type: String,
   })
-  type!: DumpSysType;
+  type!: string;
 }
