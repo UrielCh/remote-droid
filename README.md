@@ -82,7 +82,7 @@ docker run -d \
   -p 3009:3009 \
   -e JWT_SECRET=disabled \
   -v ~/.android:/root/.android \
-  urielch/remote-droid:1.0.0
+  urielch/remote-droid:1.0.1
 ```
 
 > **Note:** Mounting `~/.android:/root/.android` persists ADB RSA keys across container restarts so connected Android devices do not re-prompt for USB debugging authorization.
@@ -92,7 +92,7 @@ docker run -d \
 ```yaml
 services:
   remote-droid:
-    image: urielch/remote-droid:1.0.0
+    image: urielch/remote-droid:1.0.1
     hostname: ${HOSTNAME}
     privileged: true
     devices:
@@ -119,7 +119,7 @@ docker run -d \
   -e ADB_BACKEND=native \
   -e ADB_HOST=host.docker.internal \
   -e ADB_PORT=5037 \
-  urielch/remote-droid:1.0.0
+  urielch/remote-droid:1.0.1
 ```
 
 ### Exposed endpoints
