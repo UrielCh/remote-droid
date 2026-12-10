@@ -8,13 +8,14 @@ import { isYaWebAdbAvailable } from '@u4/adbkit';
 import supertest from 'supertest';
 import { EntityId } from 'redis-om';
 
-import { AppModule } from './app.module.js';
+import { AppModule, renderIndexHtml } from './app.module.js';
 import { AdbClientService } from './device/adbClient.service.js';
 import { DeviceService } from './device/device.service.js';
 import PhoneGUI from './device/PhoneGUI.js';
 import { DroidUser, type DroidUserEntity } from './db/user.entity.js';
 import { WsAdapterCatchAll } from './WsAdapterCatchAll.js';
-import { globalPrefix } from './env.js';
+import { getSwaggerPath, globalPrefix, globalPrefixs, swaggerPath } from './env.js';
+import { buildLlmsTxt } from './llms.js';
 
 describe('DroidUser entity', () => {
   it('hydrates from redis-om entity and checks permissions', () => {
@@ -72,6 +73,44 @@ describe('AdbClientService (ya-webadb pure JS ADB server)', () => {
   });
 });
 
+describe('Prefix routing helpers', () => {
+  it('computes Swagger path under /api with or without prefix', () => {
+    expect(getSwaggerPath([])).toBe('/api');
+    expect(getSwaggerPath(['remote', 'p1'])).toBe('/remote/p1/api');
+  });
+
+  it('rewrites UI HTML assets, meta prefix, and Swagger link when prefixed', () => {
+    const sample =
+      '<!DOCTYPE html><html><head><link rel="stylesheet" href="/styles.css"></head><body><a href="/api">Swagger API</a><script type="module" src="/client.js"></script></body></html>';
+
+    const rootHtml = renderIndexHtml(sample, []);
+    expect(rootHtml).toContain('<meta name="rdroid-prefix" content="">');
+    expect(rootHtml).toContain('href="/styles.css"');
+    expect(rootHtml).toContain('src="/client.js"');
+    expect(rootHtml).toContain('href="/api"');
+
+    const prefixedHtml = renderIndexHtml(sample, ['remote', 'p1']);
+    expect(prefixedHtml).toContain('<meta name="rdroid-prefix" content="/remote/p1">');
+    expect(prefixedHtml).toContain('href="/remote/p1/styles.css"');
+    expect(prefixedHtml).toContain('src="/remote/p1/client.js"');
+    expect(prefixedHtml).toContain('href="/remote/p1/api"');
+  });
+
+  it('generates llms.txt pointing UI to prefix root and Swagger to prefix/api', () => {
+    const prefixedDoc = buildLlmsTxt('http://100.70.43.3', ['remote', 'p1']);
+    expect(prefixedDoc).toContain('[Web UI](http://100.70.43.3/remote/p1/)');
+    expect(prefixedDoc).toContain('[Swagger UI](http://100.70.43.3/remote/p1/api)');
+    expect(prefixedDoc).toContain('[OpenAPI JSON Schema](http://100.70.43.3/remote/p1/api-json)');
+    expect(prefixedDoc).toContain('[Health Check](http://100.70.43.3/remote/p1/health)');
+    expect(prefixedDoc).toContain('[Prefix Info](http://100.70.43.3/remote/p1/prefix)');
+
+    const rootDoc = buildLlmsTxt('http://localhost:3009', []);
+    expect(rootDoc).toContain('[Web UI](http://localhost:3009/)');
+    expect(rootDoc).toContain('[Swagger UI](http://localhost:3009/api)');
+    expect(rootDoc).toContain('[OpenAPI JSON Schema](http://localhost:3009/api-json)');
+  });
+});
+
 describe('App bootstrap (NestJS 12 smoke test)', () => {
   let app: NestExpressApplication;
   let swaggerPaths: string[] = [];
@@ -111,6 +150,7 @@ describe('App bootstrap (NestJS 12 smoke test)', () => {
     const document = SwaggerModule.createDocument(app, options);
     expect(document.paths).toBeDefined();
     swaggerPaths = Object.keys(document.paths);
+    SwaggerModule.setup(swaggerPath, app, document);
 
     await app.init();
   });
@@ -145,21 +185,59 @@ describe('App bootstrap (NestJS 12 smoke test)', () => {
     const res = await supertest(app.getHttpServer()).get(`${prefix}/info/status`).expect(200);
     expect(res.body.prefix).toBe(globalPrefix);
     expect(typeof res.body.nodename).toBe('string');
-    expect(typeof res.body.swaggerUrl).toBe('string');
+    expect(res.body.swaggerUrl).toBe(swaggerPath);
     expect(res.body.authRequired).toBe(false);
   });
 
-  it('serves GUI at /, /index.html, /styles.css, and /client.js', async () => {
+  it('serves GUI at /, /index.html, /styles.css, /client.js, and at globalPrefix when configured', async () => {
+    const prefix = globalPrefix === '/' ? '' : globalPrefix;
     const rootRes = await supertest(app.getHttpServer()).get('/').expect(200);
     expect(rootRes.text).toContain('Remote Droid');
+    expect(rootRes.text).toContain(`<meta name="rdroid-prefix" content="${prefix}">`);
+    expect(rootRes.text).toContain(`href="${swaggerPath}"`);
 
     const htmlRes = await supertest(app.getHttpServer()).get('/index.html').expect(200);
     expect(htmlRes.text).toContain('Remote Droid');
-    expect(htmlRes.text).toContain('/styles.css');
-    expect(htmlRes.text).toContain('/client.js');
+    expect(htmlRes.text).toContain(`${prefix}/styles.css`);
+    expect(htmlRes.text).toContain(`${prefix}/client.js`);
 
     await supertest(app.getHttpServer()).get('/styles.css').expect(200);
     await supertest(app.getHttpServer()).get('/client.js').expect(200);
+
+    if (globalPrefixs.length) {
+      const prefixedRes = await supertest(app.getHttpServer()).get(globalPrefix).expect(200);
+      expect(prefixedRes.text).toContain('Remote Droid');
+      expect(prefixedRes.text).toContain(`href="${prefix}/styles.css"`);
+      expect(prefixedRes.text).toContain(`src="${prefix}/client.js"`);
+      expect(prefixedRes.text).toContain(`href="${swaggerPath}"`);
+
+      await supertest(app.getHttpServer()).get(`${globalPrefix}/`).expect(200);
+      await supertest(app.getHttpServer()).get(`${globalPrefix}/index.html`).expect(200);
+      await supertest(app.getHttpServer()).get(`${globalPrefix}/styles.css`).expect(200);
+      await supertest(app.getHttpServer()).get(`${globalPrefix}/client.js`).expect(200);
+
+      const prefixedLlms = await supertest(app.getHttpServer()).get(`${globalPrefix}/llms.txt`).expect(200);
+      expect(prefixedLlms.headers['content-type']).toMatch(/text\/markdown/);
+      expect(prefixedLlms.text).toContain(swaggerPath);
+
+      const prefixedPrefix = await supertest(app.getHttpServer()).get(`${globalPrefix}/prefix`).expect(200);
+      expect(prefixedPrefix.body).toEqual({ prefix: globalPrefix });
+
+      const prefixedHealth = await supertest(app.getHttpServer()).get(`${globalPrefix}/health`).expect(200);
+      expect(prefixedHealth.body.status).toBe('ok');
+    }
+  });
+
+  it('serves Swagger UI and OpenAPI JSON at swaggerPath', async () => {
+    const uiNoSlashRes = await supertest(app.getHttpServer()).get(swaggerPath).expect(200);
+    expect(uiNoSlashRes.text).toContain('Swagger UI');
+
+    const uiRes = await supertest(app.getHttpServer()).get(`${swaggerPath}/`).expect(200);
+    expect(uiRes.text).toContain('Swagger UI');
+
+    const jsonRes = await supertest(app.getHttpServer()).get(`${swaggerPath}-json`).expect(200);
+    expect(jsonRes.body.openapi).toBeDefined();
+    expect(jsonRes.body.info.title).toBe('Remote-droid');
   });
 
   it('exposes new GUI helper endpoints in Swagger document', () => {

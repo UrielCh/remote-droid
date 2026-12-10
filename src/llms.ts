@@ -1,5 +1,5 @@
 import * as fs from 'node:fs';
-import { globalPrefix, globalPrefixs } from './env.js';
+import { getSwaggerPath, globalPrefixs } from './env.js';
 
 function readVersion(): string {
   if (process.env.VERSION) return process.env.VERSION;
@@ -11,14 +11,16 @@ function readVersion(): string {
   }
 }
 
-export function buildLlmsTxt(origin = ''): string {
+export function buildLlmsTxt(origin = '', prefixSegments: readonly string[] = globalPrefixs): string {
   const version = readVersion();
   const base = origin.replace(/\/$/, '');
-  const prefix = globalPrefix === '/' ? '' : globalPrefix.replace(/\/$/, '');
+  const prefix = prefixSegments.length ? `/${prefixSegments.join('/')}` : '';
   const apiBase = `${base}${prefix}`;
-  const swaggerPath = globalPrefixs.length ? `/${globalPrefixs.join('/')}` : '/api';
+  const swaggerPath = getSwaggerPath(prefixSegments);
   const swaggerUrl = `${base}${swaggerPath}`;
   const openApiJsonUrl = `${base}${swaggerPath}-json`;
+  const healthNote = prefix ? `\`GET ${prefix}/health\`, also \`GET /health\`` : '`GET /health`';
+  const prefixNote = prefix ? `\`GET ${prefix}/prefix\`, also \`GET /prefix\`` : '`GET /prefix`';
 
   return `# Remote-droid
 
@@ -32,9 +34,9 @@ Base API path: \`${prefix || '/'}\`
 - [Swagger UI](${swaggerUrl}): Interactive API documentation.
 - [Server Status](${apiBase}/info/status): Returns server version, configured prefix, Swagger URL, and active authentication mode (\`authRequired\`, \`dbEnabled\`, \`adminTokenConfigured\`, \`hasUsers\`).
 - [Node Name](${apiBase}/info/nodename): Returns the host/node name.
-- [Health Check](${base}/health): Service health status (\`GET /health\`).
-- [Prefix Info](${base}/prefix): Returns the configured \`GLOBAL_PREFIX\` (\`GET /prefix\`).
-- [Web UI](${base}/): Browser interface to view and control connected Android devices.
+- [Health Check](${apiBase}/health): Service health status (${healthNote}).
+- [Prefix Info](${apiBase}/prefix): Returns the configured \`GLOBAL_PREFIX\` (${prefixNote}).
+- [Web UI](${apiBase}/): Browser interface to view and control connected Android devices.
 
 ## Authentication
 

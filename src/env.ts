@@ -16,3 +16,9 @@ export const globalPrefixs = getEnv('GLOBAL_PREFIX', '/')
   .filter((a) => a);
 
 export const globalPrefix = '/' + [...globalPrefixs].join('/');
+
+export function getSwaggerPath(prefixSegments: readonly string[] = globalPrefixs): string {
+  return prefixSegments.length ? `/${prefixSegments.join('/')}/api` : '/api';
+}
+
+export const swaggerPath = getSwaggerPath(globalPrefixs);

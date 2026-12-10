@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import fs from 'node:fs';
-import { DynamicModule, MiddlewareConsumer, Module, OnModuleInit } from '@nestjs/common';
+import { MiddlewareConsumer, Module, OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import type { Express, Request, Response } from 'express';
 import { UserModule } from './user/user.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DeviceModule } from './device/device.module.js';
@@ -11,7 +12,7 @@ import { DBModule } from './db/db.module.js';
 import { InfoModule } from './info/info.module.js';
 import { PingController } from './PingController.js';
 import { HealthModule } from './health/health.module.js';
-import { ServeStaticModule } from '@nestjs/serve-static';
+import { getSwaggerPath, globalPrefix, globalPrefixs } from './env.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -26,13 +27,27 @@ export function resolvePublicPath(): string {
   return candidates[0];
 }
 
-function getStaticModule(): DynamicModule {
-  const rootPath = resolvePublicPath();
-  return ServeStaticModule.forRoot({ rootPath, renderPath: '/' });
+export function renderIndexHtml(rawHtml: string, prefixSegments: readonly string[] = globalPrefixs): string {
+  const prefix = prefixSegments.length ? `/${prefixSegments.join('/')}` : '';
+  const swaggerUrl = getSwaggerPath(prefixSegments);
+  const metaTag = `<meta name="rdroid-prefix" content="${prefix}">`;
+  let html = rawHtml;
+  if (html.includes('<meta name="rdroid-prefix"')) {
+    html = html.replace(/<meta name="rdroid-prefix" content="[^"]*">/, metaTag);
+  } else {
+    html = html.replace('</head>', `${metaTag}</head>`);
+  }
+  if (prefix) {
+    html = html
+      .replace('href="/styles.css"', `href="${prefix}/styles.css"`)
+      .replace('src="/client.js"', `src="${prefix}/client.js"`)
+      .replace('href="/api"', `href="${swaggerUrl}"`);
+  }
+  return html;
 }
 
 @Module({
-  imports: [AuthModule, ConfigModule.forRoot({ isGlobal: true }), DeviceModule, DBModule, InfoModule, UserModule, HealthModule, getStaticModule()],
+  imports: [AuthModule, ConfigModule.forRoot({ isGlobal: true }), DeviceModule, DBModule, InfoModule, UserModule, HealthModule],
   controllers: [PingController],
   providers: [],
 })
@@ -42,9 +57,37 @@ export class AppModule implements OnModuleInit {
   }
 
   onModuleInit(): void {
-    const adapter = this.httpAdapterHost?.httpAdapter as { useStaticAssets?: (path: string, options: Record<string, unknown>) => void } | undefined;
-    if (adapter && typeof adapter.useStaticAssets === 'function') {
-      adapter.useStaticAssets(resolvePublicPath(), {});
+    const httpAdapter = this.httpAdapterHost?.httpAdapter;
+    if (!httpAdapter) return;
+    const rootPath = resolvePublicPath();
+    const indexPath = join(rootPath, 'index.html');
+    const expressApp = httpAdapter.getInstance?.() as Express | undefined;
+
+    const sendIndex = (_req: Request, res: Response): void => {
+      try {
+        const rawHtml = fs.readFileSync(indexPath, 'utf8');
+        res.type('text/html; charset=utf-8').send(renderIndexHtml(rawHtml));
+      } catch {
+        res.status(404).send('UI not built');
+      }
+    };
+
+    if (expressApp && typeof expressApp.get === 'function') {
+      expressApp.get('/', sendIndex);
+      expressApp.get('/index.html', sendIndex);
+      if (globalPrefixs.length) {
+        expressApp.get(globalPrefix, sendIndex);
+        expressApp.get(`${globalPrefix}/`, sendIndex);
+        expressApp.get(`${globalPrefix}/index.html`, sendIndex);
+      }
+    }
+
+    const adapter = httpAdapter as { useStaticAssets?: (path: string, options: Record<string, unknown>) => void };
+    if (typeof adapter.useStaticAssets === 'function') {
+      adapter.useStaticAssets(rootPath, { index: false, redirect: false });
+      if (globalPrefixs.length) {
+        adapter.useStaticAssets(rootPath, { prefix: globalPrefix, index: false, redirect: false });
+      }
     }
   }
 

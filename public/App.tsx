@@ -10,6 +10,7 @@ import { MdGridView, MdRefresh, MdShieldKey, MdSmartphone } from './icons/icons.
 import { PhoneScreen } from './PhoneScreen.js';
 import {
   ApiHttpError,
+  readDocumentPrefix,
   RemoteDroidApi,
   type ServerStatus,
   type UserProfile,
@@ -49,6 +50,11 @@ export function App() {
     const client = new RemoteDroidApi(undefined, { deviceToken, jwtToken });
     return client;
   }, [deviceToken, jwtToken]);
+
+  const defaultSwaggerUrl = useMemo(() => {
+    const prefix = readDocumentPrefix() ?? '';
+    return `${prefix}/api`;
+  }, []);
 
   const notify = useCallback((kind: ToastKind, text: string) => {
     const id = toastCounterRef.current++;
@@ -125,7 +131,7 @@ export function App() {
             nodename,
             version: '',
             prefix: prefix || '/',
-            swaggerUrl: prefix || '/api',
+            swaggerUrl: `${prefix}/api`,
             authRequired: false,
             dbEnabled: false,
             adminTokenConfigured: false,
@@ -292,12 +298,12 @@ export function App() {
           )}
 
           <a
-            href={serverStatus?.swaggerUrl || '/remote/local'}
+            href={serverStatus?.swaggerUrl || defaultSwaggerUrl}
             target="_blank"
             rel="noopener noreferrer"
             class="btn btn-sm"
           >
-            Swagger API ↗
+            Swagger API <span aria-hidden="true">↗</span>
           </a>
 
           <button

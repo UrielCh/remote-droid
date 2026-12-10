@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import { Controller, Get, Optional } from '@nestjs/common';
 import { ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { DbService } from '../db/db.service.js';
-import { globalPrefix, globalPrefixs } from '../env.js';
+import { globalPrefix, swaggerPath } from '../env.js';
 
 export class ServerStatusDto {
   @ApiProperty({ example: 'macbook-pro.local' })
@@ -15,7 +15,7 @@ export class ServerStatusDto {
   @ApiProperty({ example: '/remote/local' })
   prefix!: string;
 
-  @ApiProperty({ example: '/remote/local' })
+  @ApiProperty({ example: '/remote/local/api' })
   swaggerUrl!: string;
 
   @ApiProperty({ description: 'Whether device endpoints require a Bearer token' })
@@ -70,7 +70,7 @@ export class InfoController {
     const dbEnabled = Boolean(this.dbService?.redis);
     const hasUsers = this.dbService ? await this.dbService.haveUser() : false;
     const authRequired = adminTokenConfigured || hasUsers;
-    const swaggerUrl = globalPrefixs.length ? '/' + [...globalPrefixs].join('/') : '/api';
+    const swaggerUrl = swaggerPath;
     return {
       nodename: os.hostname(),
       version: this.version,

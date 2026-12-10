@@ -96,6 +96,14 @@ export function normalizePrefix(prefix: string): string {
   return withLeading.replace(/\/+$/, '');
 }
 
+export function readDocumentPrefix(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const meta = document.querySelector('meta[name="rdroid-prefix"]');
+  const content = meta?.getAttribute('content');
+  if (content === null || content === undefined) return undefined;
+  return normalizePrefix(content);
+}
+
 export class RemoteDroidApi {
   public readonly baseUrl: string;
   private cachedPrefix?: string;
@@ -149,10 +157,32 @@ export class RemoteDroidApi {
 
   async getPrefix(): Promise<string> {
     if (this.cachedPrefix !== undefined) return this.cachedPrefix;
-    const url = new URL('/prefix', this.baseUrl);
-    const data = await parseApiResponse<{ prefix: string }>(await fetch(url));
-    this.cachedPrefix = normalizePrefix(data.prefix);
-    return this.cachedPrefix;
+    const metaPrefix = readDocumentPrefix();
+    if (metaPrefix !== undefined) {
+      this.cachedPrefix = metaPrefix;
+      return this.cachedPrefix;
+    }
+    const candidatePrefixes: string[] = [];
+    if (typeof window !== 'undefined') {
+      const pathname = window.location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+      if (pathname && pathname !== '/') {
+        candidatePrefixes.push(pathname);
+      }
+    }
+    candidatePrefixes.push('');
+
+    let lastError: unknown;
+    for (const candidate of candidatePrefixes) {
+      try {
+        const url = new URL(`${candidate}/prefix`, this.baseUrl);
+        const data = await parseApiResponse<{ prefix: string }>(await fetch(url));
+        this.cachedPrefix = normalizePrefix(data.prefix);
+        return this.cachedPrefix;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
   }
 
   async getApiBaseUrl(): Promise<string> {
@@ -161,8 +191,14 @@ export class RemoteDroidApi {
   }
 
   async getHealth(): Promise<HealthCheckResult> {
-    const url = new URL('/health', this.baseUrl);
-    return parseApiResponse<HealthCheckResult>(await fetch(url));
+    const prefix = await this.getPrefix();
+    const prefixedUrl = new URL(`${prefix}/health`, this.baseUrl);
+    const res = await fetch(prefixedUrl);
+    if (!res.ok && prefix) {
+      const rootUrl = new URL('/health', this.baseUrl);
+      return parseApiResponse<HealthCheckResult>(await fetch(rootUrl));
+    }
+    return parseApiResponse<HealthCheckResult>(res);
   }
 
   async ping(): Promise<{ reply: string; latencyMs: number }> {

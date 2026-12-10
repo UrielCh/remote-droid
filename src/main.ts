@@ -9,8 +9,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 
 import { AppModule } from './app.module.js';
 import { WsAdapterCatchAll } from './WsAdapterCatchAll.js';
-import { globalPrefixs, globalPrefix } from './env.js';
-import { buildLlmsTxt } from './llms.js';
+import { globalPrefix, swaggerPath } from './env.js';
 import { logAction } from './common/Logger.js';
 import { GlobalPrefixOptions } from '@nestjs/common/interfaces/index.js';
 
@@ -55,16 +54,6 @@ async function bootstrap() {
   // if (globalPrefix)
 
   app.setGlobalPrefix(globalPrefix, globalPrefixOption);
-
-  if (globalPrefixs.length) {
-    const expressApp = app.getHttpAdapter().getInstance();
-    expressApp.get(`${globalPrefix}/llms.txt`, (req: { get: (h: string) => string | undefined; protocol?: string }, res: { type: (t: string) => { send: (b: string) => void } }) => {
-      const host = req.get('host');
-      const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
-      const origin = host ? `${proto}://${host}` : '';
-      res.type('text/markdown; charset=utf-8').send(buildLlmsTxt(origin));
-    });
-  }
   // app.useGlobalFilters(new HttpErrorFilter(httpAdapter));
   // app.useGlobalFilters(new HttpErrorFilter(app));
   // app.useGlobalInterceptors(new ErrorInterceptor());
@@ -112,9 +101,8 @@ async function bootstrap() {
     // .setBasePath(globalPrefix)
     .build();
   const document = SwaggerModule.createDocument(app, options);
-  const swaggerUrl = globalPrefixs.length ? '/' + [...globalPrefixs].join('/') : '/api';
-  console.log(`Config swagger on ${swaggerUrl}`);
-  SwaggerModule.setup(swaggerUrl, app, document);
+  console.log(`Config swagger on ${swaggerPath}`);
+  SwaggerModule.setup(swaggerPath, app, document);
   await app.listen(SERVICE_PORT);
   const srv = app.getHttpServer();
   // log all Request + local port to debug cnx leak

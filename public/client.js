@@ -2157,6 +2157,15 @@ function normalizePrefix(prefix) {
   const withLeading = prefix.startsWith("/") ? prefix : `/${prefix}`;
   return withLeading.replace(/\/+$/, "");
 }
+function readDocumentPrefix() {
+  if (typeof document === "undefined")
+    return;
+  const meta = document.querySelector('meta[name="rdroid-prefix"]');
+  const content = meta?.getAttribute("content");
+  if (content === null || content === undefined)
+    return;
+  return normalizePrefix(content);
+}
 
 class RemoteDroidApi {
   baseUrl;
@@ -2204,18 +2213,45 @@ class RemoteDroidApi {
   async getPrefix() {
     if (this.cachedPrefix !== undefined)
       return this.cachedPrefix;
-    const url = new URL("/prefix", this.baseUrl);
-    const data = await parseApiResponse(await fetch(url));
-    this.cachedPrefix = normalizePrefix(data.prefix);
-    return this.cachedPrefix;
+    const metaPrefix = readDocumentPrefix();
+    if (metaPrefix !== undefined) {
+      this.cachedPrefix = metaPrefix;
+      return this.cachedPrefix;
+    }
+    const candidatePrefixes = [];
+    if (typeof window !== "undefined") {
+      const pathname = window.location.pathname.replace(/\/index\.html$/, "").replace(/\/+$/, "");
+      if (pathname && pathname !== "/") {
+        candidatePrefixes.push(pathname);
+      }
+    }
+    candidatePrefixes.push("");
+    let lastError;
+    for (const candidate of candidatePrefixes) {
+      try {
+        const url = new URL(`${candidate}/prefix`, this.baseUrl);
+        const data = await parseApiResponse(await fetch(url));
+        this.cachedPrefix = normalizePrefix(data.prefix);
+        return this.cachedPrefix;
+      } catch (err) {
+        lastError = err;
+      }
+    }
+    throw lastError;
   }
   async getApiBaseUrl() {
     const prefix = await this.getPrefix();
     return `${this.baseUrl}${prefix}`;
   }
   async getHealth() {
-    const url = new URL("/health", this.baseUrl);
-    return parseApiResponse(await fetch(url));
+    const prefix = await this.getPrefix();
+    const prefixedUrl = new URL(`${prefix}/health`, this.baseUrl);
+    const res = await fetch(prefixedUrl);
+    if (!res.ok && prefix) {
+      const rootUrl = new URL("/health", this.baseUrl);
+      return parseApiResponse(await fetch(rootUrl));
+    }
+    return parseApiResponse(res);
   }
   async ping() {
     const prefix = await this.getPrefix();
@@ -7361,6 +7397,10 @@ function App() {
     const client = new RemoteDroidApi(undefined, { deviceToken, jwtToken });
     return client;
   }, [deviceToken, jwtToken]);
+  const defaultSwaggerUrl = w2(() => {
+    const prefix = readDocumentPrefix() ?? "";
+    return `${prefix}/api`;
+  }, []);
   const notify = b((kind, text) => {
     const id = toastCounterRef.current++;
     setToasts((prev) => [...prev.slice(-4), { id, kind, text }]);
@@ -7435,7 +7475,7 @@ function App() {
             nodename,
             version: "",
             prefix: prefix || "/",
-            swaggerUrl: prefix || "/api",
+            swaggerUrl: `${prefix}/api`,
             authRequired: false,
             dbEnabled: false,
             adminTokenConfigured: false,
@@ -7622,11 +7662,17 @@ function App() {
                 ]
               }),
               /* @__PURE__ */ a3("a", {
-                href: serverStatus?.swaggerUrl || "/remote/local",
+                href: serverStatus?.swaggerUrl || defaultSwaggerUrl,
                 target: "_blank",
                 rel: "noopener noreferrer",
                 class: "btn btn-sm",
-                children: "Swagger API ↗"
+                children: [
+                  "Swagger API ",
+                  /* @__PURE__ */ a3("span", {
+                    "aria-hidden": "true",
+                    children: "↗"
+                  })
+                ]
               }),
               /* @__PURE__ */ a3("button", {
                 type: "button",
